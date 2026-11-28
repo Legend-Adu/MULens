@@ -118,3 +118,80 @@ export async function testAdminAuthorization() {
   }
   return results;
 }
+
+// ==========================================
+// MULens Admin MFA - TOTP Authentication
+// ==========================================
+
+// Get the user's registered TOTP factors.
+export async function getTotpFactors() {
+  const { data, error } = await supabase.auth.mfa.listFactors();
+
+  if (error) throw error;
+
+  return {
+    verified: (data?.totp || []).filter(
+      factor => factor.status === 'verified'
+    ),
+    unverified: (data?.totp || []).filter(
+      factor => factor.status === 'unverified'
+    )
+  };
+}
+
+// Start a new Admin Authenticator enrollment.
+export async function enrollAdminTotp() {
+  const { data, error } = await supabase.auth.mfa.enroll({
+    factorType: 'totp',
+    friendlyName: `MULens Admin ${Date.now()}`
+  });
+
+  if (error) throw error;
+
+  if (!data?.id || !data?.totp?.qr_code) {
+    throw new Error('MFA QR Code could not be generated.');
+  }
+
+  return {
+    factorId: data.id,
+    qrCode: data.totp.qr_code,
+    secret: data.totp.secret,
+    uri: data.totp.uri
+  };
+}
+
+// Verify the six-digit Authenticator code.
+export async function verifyAdminTotp(factorId, code) {
+  const cleanCode = String(code || '').replace(/\s/g, '');
+
+  if (!/^\d{6}$/.test(cleanCode)) {
+    throw new Error('Enter a valid 6-digit authenticator code.');
+  }
+
+  if (!factorId) {
+    throw new Error('MFA factor ID is missing.');
+  }
+
+  const { data: challengeData, error: challengeError } =
+    await supabase.auth.mfa.challenge({ factorId });
+
+  if (challengeError) throw challengeError;
+
+  const { error: verifyError } = await supabase.auth.mfa.verify({
+    factorId,
+    challengeId: challengeData.id,
+    code: cleanCode
+  });
+
+  if (verifyError) throw verifyError;
+
+  const { data: aalData, error: aalError } =
+    await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+
+  if (aalError) throw aalError;
+
+  return {
+    currentLevel: aalData.currentLevel,
+    nextLevel: aalData.nextLevel
+  };
+}

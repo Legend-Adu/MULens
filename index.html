@@ -3612,6 +3612,121 @@
   <script src="https://unpkg.com/aos@2.3.1/dist/aos.js"></script>
   
   <!-- Application Main JS Script -->
+
+<!-- MULens Admin MFA Verification Modal -->
+<div class="modal fade" id="adminMfaModal"
+     tabindex="-1"
+     aria-labelledby="adminMfaModalLabel"
+     aria-hidden="true"
+     data-bs-backdrop="static"
+     data-bs-keyboard="false">
+
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+
+      <div class="modal-header">
+        <h5 class="modal-title fw-bold" id="adminMfaModalLabel">
+          <i class="bi bi-shield-lock-fill me-2"></i>
+          MULens Admin Security
+        </h5>
+      </div>
+
+      <div class="modal-body text-center p-4">
+
+        <div class="mb-3">
+          <i class="bi bi-shield-check text-primary"
+             style="font-size: 3rem;"></i>
+        </div>
+
+        <h5 class="fw-bold">Two-Factor Authentication</h5>
+
+        <p class="text-muted small">
+          Secure your MULens administrator account
+          using an authenticator application.
+        </p>
+
+        <!-- QR Enrollment Panel -->
+        <div id="adminMfaQrPanel" class="d-none">
+
+          <p class="small fw-semibold">
+            Scan this QR code using Google Authenticator
+            or Microsoft Authenticator.
+          </p>
+
+          <div class="p-3 border rounded-3 d-inline-block bg-white mb-3">
+            <img id="adminMfaQrImage"
+                 alt="Admin MFA QR Code"
+                 style="width: 210px; height: 210px; object-fit: contain;">
+          </div>
+
+          <div class="text-start mb-3">
+            <label class="form-label small fw-bold">
+              Manual Setup Key
+            </label>
+
+            <code id="adminMfaSecret"
+                  class="d-block p-2 bg-body-secondary rounded text-break">
+            </code>
+
+            <small class="text-muted">
+              Keep this secret private. Never share it.
+            </small>
+          </div>
+
+        </div>
+
+        <!-- OTP Verification Panel -->
+        <div id="adminMfaOtpPanel" class="d-none">
+
+          <label for="adminMfaOtpInput"
+                 class="form-label fw-semibold">
+            Enter your 6-digit authenticator code
+          </label>
+
+          <form id="adminMfaVerifyForm">
+
+            <input
+              type="text"
+              id="adminMfaOtpInput"
+              class="form-control form-control-lg text-center mb-3"
+              placeholder="000000"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              pattern="[0-9]{6}"
+              maxlength="6"
+              required
+            >
+
+            <button type="submit"
+                    id="adminMfaVerifyBtn"
+                    class="btn btn-primary w-100">
+              <i class="bi bi-shield-check me-2"></i>
+              Verify & Continue
+            </button>
+
+          </form>
+
+        </div>
+
+        <!-- Status Messages -->
+        <div id="adminMfaStatus"
+             class="small mt-3"
+             role="status"
+             aria-live="polite">
+        </div>
+
+        <button type="button"
+                id="adminMfaLogoutBtn"
+                class="btn btn-outline-danger btn-sm mt-3">
+          <i class="bi bi-box-arrow-right me-1"></i>
+          Cancel & Log Out
+        </button>
+
+      </div>
+    </div>
+  </div>
+</div>
+
   <script type="module" src="/src/js/main.js"></script>
 </body>
 </html>

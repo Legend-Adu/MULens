@@ -5,11 +5,16 @@
 
 import * as MULensData from '../data.ts';
 import { imageStoreDB } from './idb.js';
+
 import {
   registerWithEmail,
   loginWithEmail,
   logoutFromSupabase,
-  getAuthenticatedUser
+  getAuthenticatedUser,
+  checkServerAuthorization,
+  getTotpFactors,
+  enrollAdminTotp,
+  verifyAdminTotp
 } from './auth.js';
 import {
   initSupabase,
@@ -289,8 +294,255 @@ document.addEventListener('DOMContentLoaded', async () => {
   localStorage.removeItem('campuslens_user');
   const getCurrentUser = () => activeUser;
 
-  // Admin access is temporarily disabled until backend roles are implemented.
-  const isAdminUser = (_user) => false;
+// Admin access requires server-verified role AND MFA authorization.
+const isAdminUser = (user) =>
+  user?.serverRole === 'admin' &&
+  user?.adminAuthorized === true;
+
+  // Build the frontend profile using server-verified authorization.
+async function buildAuthenticatedProfile(authUser) {
+
+
+  const baseProfile = {
+    id: authUser.id,
+    name: authUser.user_metadata?.full_name || 'MULens Member',
+    email: authUser.email,
+    dept: authUser.user_metadata?.department || 'Campus Media',
+    studentId: authUser.user_metadata?.student_id || '',
+    batch: authUser.user_metadata?.batch || '',
+    avatar: authUser.user_metadata?.avatar_url || '',
+    role: 'Member',
+    isAdmin: false,
+    serverRole: 'unknown',
+    aal: null,
+    adminAuthorized: false
+  };
+
+  try {
+    const result = await checkServerAuthorization();
+
+    if (
+      result.status !== 200 ||
+      !['admin', 'user'].includes(result.role)
+    ) {
+      console.warn('[Auth] Server role verification failed.');
+      return baseProfile;
+    }
+
+    const isAdminRole = result.role === 'admin';
+
+    return {
+      ...baseProfile,
+      role: isAdminRole ? 'Administrator' : 'Student Creator',
+      serverRole: result.role,
+      aal: result.aal || 'aal1',
+      adminAuthorized:
+        isAdminRole && result.adminAuthorized === true,
+      isAdmin:
+        isAdminRole && result.adminAuthorized === true
+    };
+
+  } catch (error) {
+    console.error('[Auth] Authorization check failed:', error);
+    return baseProfile;
+  }
+}
+
+
+// ==========================================
+// MULens Admin MFA - UI & Verification Flow
+// ==========================================
+
+let pendingAdminMfa = null;
+
+function setAdminMfaStatus(message, type = 'info') {
+  const status = document.getElementById('adminMfaStatus');
+  if (!status) return;
+
+  status.className = `small mt-3 text-${type}`;
+  status.textContent = message;
+}
+
+async function completeLoginWithMfa(authUser) {
+  const authResult = await checkServerAuthorization();
+
+  if (authResult.status !== 200) {
+    throw new Error('Server authorization failed.');
+  }
+
+  // Normal users do not need Admin MFA.
+  if (authResult.role !== 'admin') {
+    return await buildAuthenticatedProfile(authUser);
+  }
+
+  // Already verified Admin session.
+  if (authResult.adminAuthorized === true) {
+    return await buildAuthenticatedProfile(authUser);
+  }
+
+  const modalEl = document.getElementById('adminMfaModal');
+  const qrPanel = document.getElementById('adminMfaQrPanel');
+  const otpPanel = document.getElementById('adminMfaOtpPanel');
+  const qrImage = document.getElementById('adminMfaQrImage');
+  const secretEl = document.getElementById('adminMfaSecret');
+  const otpInput = document.getElementById('adminMfaOtpInput');
+
+  if (!modalEl || !qrPanel || !otpPanel) {
+    throw new Error('Admin MFA interface is unavailable.');
+  }
+
+  const factors = await getTotpFactors();
+
+  let factorId;
+
+  if (factors.verified.length > 0) {
+    // Existing Authenticator enrollment.
+    factorId = factors.verified[0].id;
+
+    qrPanel.classList.add('d-none');
+    otpPanel.classList.remove('d-none');
+
+    setAdminMfaStatus(
+      'Enter the code from your Authenticator app.',
+      'info'
+    );
+
+  } else {
+    if (factors.unverified.length > 0) {
+      throw new Error(
+        'An unfinished MFA enrollment exists. ' +
+        'We need to clean it up before starting a new enrollment.'
+      );
+    }
+
+    // First-time enrollment.
+    const enrollment = await enrollAdminTotp();
+
+    factorId = enrollment.factorId;
+
+    qrImage.src = enrollment.qrCode;
+    secretEl.textContent = enrollment.secret;
+
+    qrPanel.classList.remove('d-none');
+    otpPanel.classList.remove('d-none');
+
+    setAdminMfaStatus(
+      'Scan the QR code, then enter your 6-digit code.',
+      'info'
+    );
+  }
+
+  otpInput.value = '';
+
+  const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+
+  return new Promise((resolve) => {
+    pendingAdminMfa = {
+      authUser,
+      factorId,
+      resolve
+    };
+
+    modal.show();
+    setTimeout(() => otpInput.focus(), 300);
+  });
+}
+
+// Verify the submitted Authenticator code.
+const adminMfaForm = document.getElementById('adminMfaVerifyForm');
+
+if (adminMfaForm) {
+  adminMfaForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    if (!pendingAdminMfa) return;
+
+    const input = document.getElementById('adminMfaOtpInput');
+    const button = document.getElementById('adminMfaVerifyBtn');
+
+    if (button) button.disabled = true;
+
+    try {
+      const result = await verifyAdminTotp(
+        pendingAdminMfa.factorId,
+        input.value
+      );
+
+      if (result.currentLevel !== 'aal2') {
+        throw new Error('MFA verification did not reach aal2.');
+      }
+
+      // Confirm authorization independently on the server.
+      const serverResult = await checkServerAuthorization();
+
+      if (
+        serverResult.status !== 200 ||
+        serverResult.role !== 'admin' ||
+        serverResult.adminAuthorized !== true
+      ) {
+        throw new Error(
+          'MFA verified, but Admin authorization is not confirmed.'
+        );
+      }
+
+      const profile = await buildAuthenticatedProfile(
+        pendingAdminMfa.authUser
+      );
+
+      if (!profile.adminAuthorized) {
+        throw new Error('Admin authorization could not be confirmed.');
+      }
+
+      const pending = pendingAdminMfa;
+      pendingAdminMfa = null;
+
+      bootstrap.Modal.getInstance(
+        document.getElementById('adminMfaModal')
+      )?.hide();
+
+      setAdminMfaStatus('Admin verification successful!', 'success');
+
+      pending.resolve(profile);
+
+    } catch (error) {
+      console.error('[Admin MFA]', error);
+
+      setAdminMfaStatus(
+        error.message || 'Invalid verification code. Try again.',
+        'danger'
+      );
+
+    } finally {
+      if (button) button.disabled = false;
+    }
+  });
+}
+
+// Cancel Admin login and sign out.
+const adminMfaLogoutBtn = document.getElementById('adminMfaLogoutBtn');
+
+if (adminMfaLogoutBtn) {
+  adminMfaLogoutBtn.addEventListener('click', async () => {
+    const pending = pendingAdminMfa;
+    pendingAdminMfa = null;
+
+    try {
+      await logoutFromSupabase();
+    } catch (error) {
+      console.error('[Admin MFA] Logout failed:', error);
+    }
+
+    setCurrentUser(null);
+
+    bootstrap.Modal.getInstance(
+      document.getElementById('adminMfaModal')
+    )?.hide();
+
+    if (pending) pending.resolve(null);
+
+    showToast('Admin login cancelled.', 'info');
+  });
+}
 
   const canDeleteMemory = (mem) => {
     if (!mem) return false;
@@ -1681,19 +1933,12 @@ if (loginForm) {
     try {
       const authUser = await loginWithEmail(email, password);
 
-      // Temporary UI profile mapping.
-      // This is NOT trusted for backend authorization.
-      const profile = {
-        id: authUser.id,
-        name: authUser.user_metadata?.full_name || 'MULens Member',
-        email: authUser.email,
-        dept: authUser.user_metadata?.department || 'Campus Media',
-        studentId: authUser.user_metadata?.student_id || '',
-        batch: authUser.user_metadata?.batch || '',
-        avatar: authUser.user_metadata?.avatar_url || '',
-        role: 'Student Creator',
-        isAdmin: false
-      };
+      // Resolve role and complete Admin MFA if required.
+const profile = await completeLoginWithMfa(authUser);
+
+if (!profile) return;
+
+setCurrentUser(profile);
 
       setCurrentUser(profile);
       showToast(`Welcome back, ${profile.name}!`, 'success');
@@ -5153,18 +5398,12 @@ if (registerForm) {
       try {
         const authUser = await loginWithEmail(email, password);
 
-        // Temporary display profile, NOT a trusted admin role.
-        const profile = {
-          id: authUser.id,
-          name: authUser.user_metadata?.full_name || 'MULens Member',
-          email: authUser.email,
-          dept: authUser.user_metadata?.department || 'Campus Media',
-          studentId: authUser.user_metadata?.student_id || '',
-          batch: authUser.user_metadata?.batch || '',
-          avatar: authUser.user_metadata?.avatar_url || '',
-          role: 'Student Creator',
-          isAdmin: false
-        };
+       // Resolve role and complete Admin MFA if required.
+       const profile = await completeLoginWithMfa(authUser);
+
+       if (!profile) return;
+
+       setCurrentUser(profile);
 
         setCurrentUser(profile);
         showToast(`Welcome back, ${profile.name}!`, 'success');
@@ -6688,17 +6927,7 @@ if (registerForm) {
     const authUser = await getAuthenticatedUser();
 
     if (authUser && authUser.email_confirmed_at) {
-      activeUser = {
-        id: authUser.id,
-        name: authUser.user_metadata?.full_name || 'MULens Member',
-        email: authUser.email,
-        dept: authUser.user_metadata?.department || 'Campus Media',
-        studentId: authUser.user_metadata?.student_id || '',
-        batch: authUser.user_metadata?.batch || '',
-        avatar: authUser.user_metadata?.avatar_url || '',
-        role: 'Student Creator',
-        isAdmin: false
-      };
+      activeUser = await completeLoginWithMfa(authUser);
 
       console.log('[Auth] Supabase session restored.');
     } else {
