@@ -3499,41 +3499,6 @@
     </div>
   </div>
 
-  <!-- Admin Verification Modal for Supabase Migration -->
-  <div class="modal fade" id="adminVerificationModal" tabindex="-1" aria-labelledby="adminVerificationModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-md">
-      <div class="modal-content glass-panel border-0 shadow-lg text-dark">
-        <div class="modal-header border-bottom py-3">
-          <h5 class="modal-title font-heading fw-bold fs-6 text-primary d-flex align-items-center gap-2 mb-0" id="adminVerificationModalLabel">
-            <i class="bi bi-shield-lock-fill text-warning fs-5"></i> Admin Migration Verification
-          </h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-        </div>
-        <div class="modal-body py-4">
-          <form id="admin-verification-form">
-            <p class="text-secondary small mb-3">
-              To migrate local IndexedDB data and media files to Supabase Cloud, please enter the server <strong>ADMIN_SECRET_KEY</strong>.
-            </p>
-            <div class="mb-3">
-              <label for="adminSecretKeyInput" class="form-label extra-small fw-semibold text-uppercase tracking-wider">Admin Secret Key</label>
-              <input type="password" id="adminSecretKeyInput" class="form-control" placeholder="Enter server ADMIN_SECRET_KEY" autocomplete="current-password" required>
-              <div class="form-text extra-small text-muted mt-1">This secret is sent securely via the <code>x-admin-secret</code> header to verify authorization.</div>
-            </div>
-            <div id="adminVerificationError" class="alert alert-danger py-2 px-3 extra-small mb-0 d-none">
-              <i class="bi bi-exclamation-triangle-fill me-1"></i> Invalid secret key. Please check and try again.
-            </div>
-          </form>
-        </div>
-        <div class="modal-footer border-top p-3 d-flex justify-content-end gap-2">
-          <button type="button" class="btn btn-light btn-sm px-3 rounded-pill text-dark" data-bs-dismiss="modal" id="adminVerificationCancelBtn">Cancel</button>
-          <button type="button" class="btn btn-gradient btn-sm px-4 rounded-pill fw-semibold shadow-sm" id="adminVerificationSubmitBtn">
-            <i class="bi bi-cloud-upload-fill me-1"></i> Start Migration
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <!-- About MULens Modal -->
   <div class="modal fade" id="aboutMULensModal" tabindex="-1" aria-labelledby="aboutMULensModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg">

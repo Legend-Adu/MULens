@@ -21,6 +21,7 @@ import {
   fetchMemoriesFromSupabase,
   fetchPOTWFromSupabase,
   setPOTWOnServer,
+  clearPOTWOnServer,
   fetchEventsFromSupabase,
   manageEventOnServer,
   fetchCampusVoices,
@@ -697,7 +698,6 @@ const canDeleteMemory = (mem) => {
   const handleSecureLogout = async () => {
     try {
       await logoutFromSupabase();
-      sessionStorage.removeItem('mulens_admin_secret');
 
       setCurrentUser(null);
 
@@ -3000,8 +3000,7 @@ if (registerForm) {
       }
       if (!resp.ok) {
         if (resp.status === 401) {
-          sessionStorage.removeItem('mulens_admin_secret');
-          showToast('Admin verification failed. Please verify again.', 'danger');
+          showToast('Your session is invalid or expired. Please sign in again.', 'danger');
           return false;
         }
         if (resp.status === 404) {
@@ -3028,14 +3027,11 @@ if (registerForm) {
         if (!evt) return;
 
         showCustomDeleteModal(async () => {
-          const adminSecret = await ensureAdminSecret();
-          if (!adminSecret) return;
 
           showToast(`Deleting event "${evt.title}"...`, 'info');
           const resp = await manageEventOnServer({
             action: 'delete',
             eventId: evt.id,
-            adminSecret
           });
 
           if (!handleEventActionResponse(resp, 'Failed to delete event')) {
@@ -3114,8 +3110,7 @@ if (registerForm) {
       }
       if (!resp.ok) {
         if (resp.status === 401) {
-          sessionStorage.removeItem('mulens_admin_secret');
-          showToast('Admin verification failed. Please verify again.', 'danger');
+          showToast('Your session is invalid or expired. Please sign in again.', 'danger');
           return false;
         }
         if (resp.status === 404) {
@@ -3171,13 +3166,10 @@ if (registerForm) {
     if (resetBtn) {
       resetBtn.onclick = async () => {
         showCustomDeleteModal(async () => {
-          const adminSecret = await ensureAdminSecret();
-          if (!adminSecret) return;
 
           showToast('Resetting campus events to initial default schedule...', 'info');
           const resp = await manageEventOnServer({
             action: 'reset',
-            adminSecret
           });
 
           if (!handleEventActionResponse(resp, 'Failed to reset events')) {
@@ -3278,15 +3270,12 @@ if (registerForm) {
           highlights
         };
 
-        const adminSecret = await ensureAdminSecret();
-        if (!adminSecret) return;
 
         showToast(isEdit ? `Updating event "${title}"...` : `Creating event "${title}"...`, 'info');
 
         const resp = await manageEventOnServer({
           action: isEdit ? 'update' : 'create',
           event: eventObj,
-          adminSecret
         });
 
         if (!handleEventActionResponse(resp, isEdit ? 'Failed to update event' : 'Failed to create event')) {
@@ -3380,8 +3369,7 @@ if (registerForm) {
       return true;
     }
     if (resp && resp.status === 401) {
-      sessionStorage.removeItem('mulens_admin_secret');
-      showToast('Admin verification failed. Invalid or missing admin secret.', 'danger');
+      showToast('Your session is invalid or expired. Please sign in again.', 'danger');
       return false;
     }
     const errorMsg = (resp && resp.body && resp.body.error) || (resp && resp.error) || defaultMsg;
@@ -3848,15 +3836,12 @@ if (registerForm) {
   }
 
   async function executeAdminVoiceAction(action, voiceId) {
-    const adminSecret = await ensureAdminSecret();
-    if (!adminSecret) return;
 
     showToast(`Processing voice ${action}...`, 'info');
 
     const resp = await manageVoiceOnServer({
       action,
       voiceId,
-      adminSecret
     });
 
     if (!handleVoiceActionResponse(resp, `Failed to ${action} voice submission`)) {
@@ -4110,12 +4095,9 @@ if (registerForm) {
           }
         } catch (e) {}
 
-        const adminSecret = await ensureAdminSecret();
-        if (!adminSecret) return;
 
         const resp = await manageVoiceOnServer({
           action: 'get_admin',
-          adminSecret
         });
 
         if (!handleVoiceActionResponse(resp, 'Failed to fetch admin voices')) {
@@ -6108,88 +6090,6 @@ if (registerForm) {
   // --------------------------------------------------------------------------
   // Admin Space Control Center Logic & State Management
   // --------------------------------------------------------------------------
-  // Helper: Ensure admin secret is available (reuses existing Admin Verification modal)
-  async function ensureAdminSecret() {
-    return new Promise((resolve) => {
-      try {
-        const existing = sessionStorage.getItem('mulens_admin_secret');
-        if (existing) return resolve(existing);
-
-        const adminModalEl = document.getElementById('adminVerificationModal');
-        const secretInput = document.getElementById('adminSecretKeyInput');
-        const errorAlert = document.getElementById('adminVerificationError');
-        const formEl = document.getElementById('admin-verification-form');
-        const submitBtn = document.getElementById('adminVerificationSubmitBtn');
-        const cancelBtn = document.getElementById('adminVerificationCancelBtn');
-
-        if (!adminModalEl || !secretInput || !submitBtn) return resolve(null);
-
-        const modalInstance = (window.bootstrap && bootstrap.Modal)
-          ? bootstrap.Modal.getOrCreateInstance(adminModalEl)
-          : null;
-
-        // preserve existing handlers so we can restore them
-        const oldFormOnsubmit = formEl ? formEl.onsubmit : null;
-        const oldSubmitOnclick = submitBtn.onclick;
-        const oldCancelOnclick = cancelBtn ? cancelBtn.onclick : null;
-
-        if (secretInput) secretInput.value = '';
-        if (errorAlert) errorAlert.classList.add('d-none');
-
-        const cleanup = () => {
-          if (formEl) formEl.onsubmit = oldFormOnsubmit;
-          submitBtn.onclick = oldSubmitOnclick;
-          if (cancelBtn) cancelBtn.onclick = oldCancelOnclick;
-          adminModalEl.removeEventListener('hidden.bs.modal', hiddenHandler);
-        };
-
-        const submitHandler = (e) => {
-          if (e && e.preventDefault) e.preventDefault();
-          const val = secretInput.value ? secretInput.value.trim() : '';
-          if (!val) {
-            if (errorAlert) {
-              errorAlert.innerText = 'Please enter admin secret.';
-              errorAlert.classList.remove('d-none');
-            }
-            return;
-          }
-          sessionStorage.setItem('mulens_admin_secret', val);
-          cleanup();
-          if (modalInstance) modalInstance.hide();
-          resolve(val);
-        };
-
-        const cancelHandler = (e) => {
-          if (e && e.preventDefault) e.preventDefault();
-          cleanup();
-          if (modalInstance) modalInstance.hide();
-          resolve(null);
-        };
-
-        const hiddenHandler = () => {
-          // modal closed without submitting
-          cleanup();
-          resolve(null);
-        };
-
-        if (formEl) formEl.onsubmit = submitHandler;
-        submitBtn.onclick = submitHandler;
-        if (cancelBtn) cancelBtn.onclick = cancelHandler;
-        adminModalEl.addEventListener('hidden.bs.modal', hiddenHandler);
-
-        if (modalInstance) {
-          modalInstance.show();
-          setTimeout(() => { try { secretInput.focus(); } catch (e) {} }, 80);
-        } else {
-          // no bootstrap modal available -> fallback
-          resolve(null);
-        }
-      } catch (err) {
-        console.error('[ensureAdminSecret] Error:', err);
-        resolve(null);
-      }
-    });
-  }
   function renderAdminSpaceView() {
     // 1. Render Active POTW Preview (use server-side global POTW only)
     const potwPreviewEl = document.getElementById('admin-active-potw-preview');
@@ -6464,9 +6364,7 @@ if (registerForm) {
             const memId = btn.getAttribute('data-id');
             const selectedMem = allMemories.find(m => m.id === memId);
             if (selectedMem) {
-              const adminSecret = await ensureAdminSecret();
-              if (!adminSecret) return;
-              const resp = await setPOTWOnServer({ memId: selectedMem.id, custom: null, adminSecret });
+              const resp = await setPOTWOnServer({ memId: selectedMem.id, custom: null });
               if (resp && resp.ok && resp.body && resp.body.success) {
                 window.__POTW_GLOBAL = resp.body.potw || {
                   type: 'memory', memId: selectedMem.id, title: selectedMem.title, imageUrl: selectedMem.imageUrl,
@@ -6477,8 +6375,7 @@ if (registerForm) {
                 showToast(`Photo "${selectedMem.title}" is now set as Photo of the Week!`, 'success');
               } else if (resp && !resp.ok) {
                 if (resp.status === 401) {
-                  sessionStorage.removeItem('mulens_admin_secret');
-                  showToast('Admin verification failed. Please verify again.', 'danger');
+                  showToast('Your session is invalid or expired. Please sign in again.', 'danger');
                   return;
                 }
                 const serverMsg = resp.body && (resp.body.error || resp.body.message || JSON.stringify(resp.body)) || `HTTP ${resp.status}`;
@@ -6577,9 +6474,7 @@ if (registerForm) {
         let allMemories = [...baseMemories, ...customMemories];
         const match = allMemories.find(m => m.id === selVal);
         if (match) {
-          const adminSecret = await ensureAdminSecret();
-          if (!adminSecret) return;
-          const resp = await setPOTWOnServer({ memId: match.id, custom: null, adminSecret });
+          const resp = await setPOTWOnServer({ memId: match.id, custom: null });
           if (resp && resp.ok && resp.body && resp.body.success) {
             window.__POTW_GLOBAL = resp.body.potw || {
               type: 'memory', memId: match.id, title: match.title, imageUrl: match.imageUrl,
@@ -6590,10 +6485,9 @@ if (registerForm) {
             showToast(`Set "${match.title}" as Photo of the Week!`, 'success');
           } else if (resp && !resp.ok) {
             if (resp.status === 401) {
-              sessionStorage.removeItem('mulens_admin_secret');
-              showToast('Admin verification failed. Please verify again.', 'danger');
-              return;
-            }
+                  showToast('Your session is invalid or expired. Please sign in again.', 'danger');
+                  return;
+                }
             const serverMsg = resp.body && (resp.body.error || resp.body.message || JSON.stringify(resp.body)) || `HTTP ${resp.status}`;
             showToast(`Server error setting POTW: ${serverMsg}`, 'danger');
           } else {
@@ -6607,31 +6501,21 @@ if (registerForm) {
     const resetPotwBtn = document.getElementById('admin-reset-potw-btn');
     if (resetPotwBtn) {
       resetPotwBtn.onclick = async () => {
-        const adminSecret = await ensureAdminSecret();
-        if (!adminSecret) return;
         try {
-          const res = await fetch('/api/set-potw', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-admin-secret': adminSecret },
-            body: JSON.stringify({ action: 'clear' })
-          });
-          if (res.ok) {
+          const resp = await clearPOTWOnServer();
+          if (resp && resp.ok && resp.body && resp.body.success) {
             window.__POTW_GLOBAL = null;
             renderPOTWSection();
             renderAdminSpaceView();
             showToast('Reset Photo of the Week on server successfully.', 'info');
+          } else if (resp && resp.status === 401) {
+            showToast('Your session is invalid or expired. Please sign in again.', 'danger');
           } else {
-            if (res.status === 401) {
-              sessionStorage.removeItem('mulens_admin_secret');
-              showToast('Admin verification failed. Please verify again.', 'danger');
-              return;
-            }
-            let body = {};
-            try { body = await res.json(); } catch (e) { body = { message: await res.text() }; }
-            const msg = body.error || body.message || `HTTP ${res.status}`;
+            const msg = (resp && resp.body && (resp.body.error || resp.body.message)) ||
+              `HTTP ${resp ? resp.status : 0}`;
             showToast(`Server error clearing POTW: ${msg}`, 'danger');
           }
-        } catch (e) {
+        } catch (error) {
           showToast('Failed to clear Photo of the Week on server; no local changes made.', 'danger');
         }
       };
@@ -6665,9 +6549,7 @@ if (registerForm) {
           description: description || title
         };
 
-        const adminSecret = await ensureAdminSecret();
-        if (!adminSecret) return;
-        const resp = await setPOTWOnServer({ memId: null, custom: potwObj, adminSecret });
+        const resp = await setPOTWOnServer({ memId: null, custom: potwObj });
         if (resp && resp.ok && resp.body && resp.body.success) {
           window.__POTW_GLOBAL = resp.body.potw || potwObj;
           renderPOTWSection();
@@ -6675,10 +6557,9 @@ if (registerForm) {
           showToast('Custom Photo of the Week published successfully!', 'success');
         } else if (resp && !resp.ok) {
           if (resp.status === 401) {
-            sessionStorage.removeItem('mulens_admin_secret');
-            showToast('Admin verification failed. Please verify again.', 'danger');
-            return;
-          }
+                  showToast('Your session is invalid or expired. Please sign in again.', 'danger');
+                  return;
+                }
           const serverMsg = resp.body && (resp.body.error || resp.body.message || JSON.stringify(resp.body)) || `HTTP ${resp.status}`;
           showToast(`Server error publishing custom POTW: ${serverMsg}`, 'danger');
         } else {
@@ -6932,7 +6813,7 @@ if (registerForm) {
     // 8. Supabase Cloud Sync & Migration Button Listener
     const syncSupabaseBtn = document.getElementById('admin-sync-supabase-btn');
     if (syncSupabaseBtn) {
-      const executeMigration = async (adminSecretKey) => {
+      const executeMigration = async () => {
         try {
           syncSupabaseBtn.disabled = true;
           syncSupabaseBtn.innerHTML = `<span class="spinner-border spinner-border-sm me-2" role="status"></span> Syncing to Supabase...`;
@@ -6940,7 +6821,7 @@ if (registerForm) {
 
           const result = await migrateIndexedDBToSupabase((current, total, title) => {
             showToast(`Syncing memory [${current}/${total}]: ${title}`, 'info');
-          }, adminSecretKey);
+          });
 
           if (result.success) {
             showToast(`🟢 ${result.message}`, 'success');
@@ -6962,45 +6843,8 @@ if (registerForm) {
       };
 
       syncSupabaseBtn.onclick = () => {
-        const storedSecret = sessionStorage.getItem('mulens_admin_secret');
-        const adminModalEl = document.getElementById('adminVerificationModal');
-        const secretInput = document.getElementById('adminSecretKeyInput');
-        const errorAlert = document.getElementById('adminVerificationError');
-        const formEl = document.getElementById('admin-verification-form');
-        const submitBtn = document.getElementById('adminVerificationSubmitBtn');
-
-        if (!adminModalEl) {
-          executeMigration(storedSecret || '');
-          return;
-        }
-
-        const modalInstance = (window.bootstrap && bootstrap.Modal)
-          ? bootstrap.Modal.getOrCreateInstance(adminModalEl)
-          : null;
-
-        if (secretInput) secretInput.value = storedSecret || '';
-        if (errorAlert) errorAlert.classList.add('d-none');
-
-        const handleConfirm = async (e) => {
-          if (e) e.preventDefault();
-          const enteredSecret = secretInput ? secretInput.value.trim() : '';
-          if (enteredSecret) {
-            sessionStorage.setItem('mulens_admin_secret', enteredSecret);
-          }
-          if (modalInstance) {
-            modalInstance.hide();
-          }
-          await executeMigration(enteredSecret);
-        };
-
-        if (formEl) formEl.onsubmit = handleConfirm;
-        if (submitBtn) submitBtn.onclick = handleConfirm;
-
-        if (modalInstance) {
-          modalInstance.show();
-        } else {
-          executeMigration(storedSecret || '');
-        }
+        // The migration endpoint independently verifies the Admin role and aal2 MFA.
+        executeMigration();
       };
     }
   }
