@@ -97,9 +97,10 @@ export async function fetchPOTWFromSupabase() {
 }
 
 /**
- * Set POTW via serverless API which uses service role key. Requires a verified Admin session with MFA.
+ * Run a Photo of the Week action through the server API.
+ * The server verifies the Supabase Admin role and MFA (aal2).
  */
-export async function setPOTWOnServer({ memId = null, custom = null, adminSecret = '' } = {}) {
+async function postPOTWAction(payload) {
   try {
     const res = await fetch('/api/set-potw', {
       method: 'POST',
@@ -107,16 +108,24 @@ export async function setPOTWOnServer({ memId = null, custom = null, adminSecret
         'Content-Type': 'application/json',
         ...(await sessionHeaders())
       },
-      body: JSON.stringify({ action: 'set', memId, custom })
+      body: JSON.stringify(payload)
     });
     const text = await res.text();
     let json = {};
     try { json = text ? JSON.parse(text) : {}; } catch (e) { json = { message: text }; }
     return { ok: res.ok, status: res.status, body: json };
   } catch (err) {
-    console.error('[Set POTW Exception]:', err);
+    console.error('[POTW Action Exception]:', err);
     return null;
   }
+}
+
+export async function setPOTWOnServer({ memId = null, custom = null } = {}) {
+  return postPOTWAction({ action: 'set', memId, custom });
+}
+
+export async function clearPOTWOnServer() {
+  return postPOTWAction({ action: 'clear' });
 }
 
 /**
@@ -168,7 +177,7 @@ export async function fetchEventsFromSupabase() {
 /**
  * Manage Campus Events via serverless API (create, update, delete, reset). Requires a verified Admin session with MFA.
  */
-export async function manageEventOnServer({ action = 'get', event = null, eventId = null, events = null, adminSecret = '' } = {}) {
+export async function manageEventOnServer({ action = 'get', event = null, eventId = null, events = null } = {}) {
   try {
     const res = await fetch('/api/manage-events', {
       method: 'POST',
@@ -244,7 +253,7 @@ export async function submitCampusVoice(payload) {
 /**
  * Manage Campus Voices via serverless API (approve, reject, delete, feature, unfeature, get_admin). Requires a verified Admin session with MFA.
  */
-export async function manageVoiceOnServer({ action = 'get_admin', voiceId = null, adminSecret = '' } = {}) {
+export async function manageVoiceOnServer({ action = 'get_admin', voiceId = null } = {}) {
   try {
     const res = await fetch('/api/manage-voices', {
       method: 'POST',
@@ -355,7 +364,7 @@ export async function saveMemoryToSupabase(mem) {
 /**
  * Update memory approval status via Netlify Server Function (/api/admin-action)
  */
-export async function updateMemoryStatusInSupabase(memId, status, approvedBy = null, adminSecretKey = null) {
+export async function updateMemoryStatusInSupabase(memId, status, approvedBy = null) {
   if (!memId) return false;
   try {
     const res = await fetch('/api/admin-action', {
@@ -421,7 +430,7 @@ export async function deleteMemoryFromSupabase(memId, admin = false) {
 /**
  * Migrate existing local IndexedDB memories and Blobs to Supabase via Serverless Function (/api/migrate)
  */
-export async function migrateIndexedDBToSupabase(onProgress = null, adminSecretKey = null) {
+export async function migrateIndexedDBToSupabase(onProgress = null) {
   if (!imageStoreDB.db) await imageStoreDB.init();
 
   const rawMemories = await imageStoreDB.getRawMemories();
