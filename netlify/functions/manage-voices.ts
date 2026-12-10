@@ -104,12 +104,30 @@ async function saveConfigToStorage(supabaseAdmin: any, config: CampusVoicesConfi
   return true;
 }
 
+function publicVoices(voices: CampusVoice[]) {
+  return voices
+    .filter(v => v.status === 'approved')
+    .map(v => ({
+      id: v.id,
+      name: v.anonymous ? 'Anonymous Student' : v.name,
+      department: v.anonymous ? undefined : v.department,
+      batch: v.anonymous ? undefined : v.batch,
+      avatarUrl: v.anonymous ? undefined : v.avatarUrl,
+      category: v.category,
+      text: v.text,
+      anonymous: v.anonymous,
+      status: 'approved',
+      createdAt: v.createdAt
+    }));
+}
+
 export async function handler(event: any) {
   const headers = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Content-Type': 'application/json'
+    'Content-Type': 'application/json',
+    'Cache-Control': 'no-store'
   };
 
   if (event.httpMethod === 'OPTIONS') {
@@ -128,7 +146,7 @@ export async function handler(event: any) {
       const config = await loadExistingConfig(supabaseAdmin);
 
       if (isPublic) {
-        const approvedVoices = config.voices.filter(v => v.status === 'approved');
+        const approvedVoices = publicVoices(config.voices);
         return {
           statusCode: 200,
           headers,
@@ -175,7 +193,7 @@ export async function handler(event: any) {
     try {
       const supabaseAdmin = getAdminClient();
       const config = await loadExistingConfig(supabaseAdmin);
-      const approvedVoices = config.voices.filter(v => v.status === 'approved');
+      const approvedVoices = publicVoices(config.voices);
       return {
         statusCode: 200,
         headers,

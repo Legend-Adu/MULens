@@ -544,32 +544,16 @@ if (adminMfaLogoutBtn) {
   });
 }
 
-  const canDeleteMemory = (mem) => {
-    if (!mem) return false;
-    const currentUser = getCurrentUser();
-    if (!currentUser) return false;
 
-    // Admin user can delete ANY memory
-    if (isAdminUser(currentUser)) return true;
+const canDeleteMemory = (mem) => {
+    const user = getCurrentUser();
 
-    const currentName = (currentUser.name || '').toLowerCase();
-    const currentId = String(currentUser.id || '');
+    if (!mem || !user) return false;
+    if (isAdminUser(user)) return true;
 
-    // Extract author & owner details safely
-    const authorName = (mem.author && typeof mem.author === 'object' ? mem.author.name : (mem.author || '')).toLowerCase();
-    const memOwnerId = String(mem.ownerId || mem.userId || mem.createdBy || (mem.author && mem.author.id) || '');
+    const ownerId = String(mem.ownerId || mem.userId || '');
 
-    if (currentId && memOwnerId && currentId === memOwnerId) return true;
-    if (currentName && authorName && currentName === authorName) return true;
-
-    // Check custom memory ownership
-    if (mem.id && String(mem.id).startsWith('mem_custom_')) {
-      if ((authorName && currentName && authorName === currentName) || (memOwnerId && currentId && memOwnerId === currentId)) {
-        return true;
-      }
-    }
-
-    return false;
+    return !!ownerId && ownerId === String(user.id);
   };
 
   const getUserUploads = (userOrUserId) => {
@@ -593,7 +577,7 @@ if (adminMfaLogoutBtn) {
       const authorName = (m.author && typeof m.author === 'object' ? m.author.name : (m.author || '')).toLowerCase();
 
       if (userIdStr && memOwnerId && userIdStr === memOwnerId) return true;
-      if (userNameLower && authorName && userNameLower === authorName) return true;
+
 
       // Check legacy userAlbums stored in localStorage
       const legacyAlbums = getUserAlbums(user.id);
@@ -621,12 +605,15 @@ if (adminMfaLogoutBtn) {
     const approvedBy = currentUser ? (currentUser.name || currentUser.id) : 'Admin';
 
     // 1. Update status in Supabase Database
-    await updateMemoryStatusInSupabase(memIdStr, 'approved', approvedBy);
+    if (!await updateMemoryStatusInSupabase(memIdStr, 'approved', approvedBy)) {
+      showToast('Approval failed. Memory status unchanged.', 'danger');
+      return;
+    }
 
     // 2. Update status in IndexedDB
     const customMemories = imageStoreDB.cachedMemories || [];
     const targetMem = customMemories.find(m => String(m.id) === memIdStr);
-    
+
     if (targetMem) {
       targetMem.status = 'approved';
       targetMem.approvedAt = Date.now();
@@ -655,7 +642,10 @@ if (adminMfaLogoutBtn) {
     const memIdStr = String(memId);
 
     // 1. Update status in Supabase Database
-    await updateMemoryStatusInSupabase(memIdStr, 'rejected');
+    if (!await updateMemoryStatusInSupabase(memIdStr, 'rejected')) {
+      showToast('Rejection failed. Memory status unchanged.', 'danger');
+      return;
+    }
 
     // 2. Update status in IndexedDB
     const customMemories = imageStoreDB.cachedMemories || [];
@@ -682,9 +672,25 @@ if (adminMfaLogoutBtn) {
     renderProfileTabs();
   }
 
- 
+
  const setCurrentUser = (user) => {
+  const previousUser = activeUser;
   activeUser = user || null;
+
+  if (isAdminUser(previousUser) &&
+      (!isAdminUser(activeUser) || previousUser.id !== activeUser?.id)) {
+    window.__VOICES_GLOBAL = { voices: [], featuredVoiceId: null };
+
+    document.getElementById('admin-voices-table-body')?.replaceChildren();
+
+    fetchCampusVoices().then(data => {
+      if (!isAdminUser(getCurrentUser()) && data) {
+        window.__VOICES_GLOBAL = data;
+        renderCampusVoices();
+        renderAllVoicesModal();
+      }
+    });
+  }
   renderAuthState();
 };
   // Secure Supabase Logout
@@ -779,7 +785,7 @@ if (adminMfaLogoutBtn) {
         const AudioContext = window.AudioContext || window.webkitAudioContext;
         if (!AudioContext) return;
         const ctx = new AudioContext();
-        
+
         const bufferSize = ctx.sampleRate * 0.05;
         const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
         const data = buffer.getChannelData(0);
@@ -1040,6 +1046,42 @@ if (adminMfaLogoutBtn) {
 
   window.addEventListener('scroll', updateActiveNavLink);
 
+
+
+function safeMulensMediaUrl(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw || /[\x00-\x1f\x7f]/.test(raw)) return '';
+
+  if (/^data:image\/(jpeg|png|webp|gif|avif);base64,[a-z0-9+/=]+$/i.test(raw)) {
+    return raw;
+  }
+
+  try {
+    const url = new URL(raw, window.location.href);
+
+    if (url.protocol === 'https:' || url.protocol === 'http:') {
+      return url.href;
+    }
+
+    if (url.protocol === 'blob:' &&
+        url.origin === window.location.origin) {
+      return url.href;
+    }
+  } catch {}
+
+  return '';
+}
+
+function escapeMulensHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  })[char]);
+}
+
   // Toast Function
   function showToast(message, type = 'primary') {
     const toastContainer = document.getElementById('toast-container');
@@ -1054,7 +1096,7 @@ if (adminMfaLogoutBtn) {
       <div class="d-flex">
         <div class="toast-body d-flex align-items-center gap-2">
           <i class="bi bi-info-circle-fill fs-5"></i>
-          <span>${message}</span>
+          <span>${escapeMulensHtml(message)}</span>
         </div>
         <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
       </div>
@@ -1105,13 +1147,13 @@ if (adminMfaLogoutBtn) {
       navAuthContainer.innerHTML = `
         <div class="dropdown">
           <button class="nav-user-btn dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-            <img src="${currentUser.avatar}" alt="${currentUser.name}" class="nav-user-avatar">
-            <span class="d-none d-md-inline text-truncate" style="max-width: 120px;">${currentUser.name.split(' ')[0]}</span>
+            <img src="${escapeMulensHtml(safeMulensMediaUrl(currentUser.avatar))}" alt="${escapeMulensHtml(currentUser.name)}" class="nav-user-avatar">
+            <span class="d-none d-md-inline text-truncate" style="max-width: 120px;">${escapeMulensHtml(currentUser.name.split(' ')[0])}</span>
           </button>
           <ul class="dropdown-menu dropdown-menu-end user-dropdown-menu">
             <li class="user-dropdown-header">
-              <div class="fw-bold text-truncate">${currentUser.name}</div>
-              <div class="text-muted extra-small text-truncate">${currentUser.email}</div>
+              <div class="fw-bold text-truncate">${escapeMulensHtml(currentUser.name)}</div>
+              <div class="text-muted extra-small text-truncate">${escapeMulensHtml(currentUser.email)}</div>
             </li>
             <li>
               <button class="dropdown-item-custom profile-trigger" data-tab="overview">
@@ -1155,10 +1197,10 @@ if (adminMfaLogoutBtn) {
         mobileAuthContainer.innerHTML = `
           <div class="p-3 bg-body-tertiary rounded-3 border">
             <div class="d-flex align-items-center gap-3 mb-3">
-              <img src="${currentUser.avatar}" class="rounded-circle" style="width: 42px; height: 42px; object-fit: cover;">
+              <img src="${escapeMulensHtml(safeMulensMediaUrl(currentUser.avatar))}" class="rounded-circle" style="width: 42px; height: 42px; object-fit: cover;">
               <div class="flex-grow-1 overflow-hidden">
-                <div class="fw-bold text-truncate">${currentUser.name}</div>
-                <div class="text-muted extra-small text-truncate">${currentUser.dept || currentUser.role}</div>
+                <div class="fw-bold text-truncate">${escapeMulensHtml(currentUser.name)}</div>
+                <div class="text-muted extra-small text-truncate">${escapeMulensHtml(currentUser.dept || currentUser.role)}</div>
               </div>
             </div>
             <div class="d-grid gap-2">
@@ -1580,9 +1622,9 @@ if (adminMfaLogoutBtn) {
     if (avatarImg) avatarImg.src = currentUser.avatar;
     if (displayName) displayName.innerText = currentUser.name;
     if (displayRole) displayRole.innerText = currentUser.role || 'Student Photographer';
-    if (displayDept) displayDept.innerHTML = `<i class="bi bi-mortarboard me-1"></i>${currentUser.dept || 'Campus Media'}`;
+    if (displayDept) displayDept.innerHTML = `<i class="bi bi-mortarboard me-1"></i>${escapeMulensHtml(currentUser.dept || 'Campus Media')}`;
     if (bioText) bioText.innerText = currentUser.bio || 'MULens Creator';
-    if (gearText && currentUser.gear) gearText.innerHTML = `<div>• Gear: ${currentUser.gear}</div>`;
+    if (gearText && currentUser.gear) gearText.innerHTML = `<div>• Gear: ${escapeMulensHtml(currentUser.gear)}</div>`;
     if (emailText) emailText.innerText = currentUser.email;
 
     // Load Favorites & Albums
@@ -1617,17 +1659,17 @@ if (adminMfaLogoutBtn) {
         favoritesGrid.innerHTML = userFavs.map(fav => `
           <div class="col-6 col-md-4">
             <div class="fav-photo-card shadow-sm">
-              <img src="${fav.img}" alt="${fav.title}" class="fav-photo-img" loading="lazy">
+              <img src="${escapeMulensHtml(safeMulensMediaUrl(fav.img))}" alt="${escapeMulensHtml(fav.title)}" class="fav-photo-img" loading="lazy">
               <div class="fav-photo-overlay">
                 <div class="d-flex justify-content-between align-items-center">
-                  <span class="badge bg-primary-subtle text-primary extra-small">${fav.tag || 'Gallery'}</span>
-                  <button class="btn btn-danger btn-xs rounded-circle remove-fav-btn" data-id="${fav.id}" title="Remove from Favorites">
+                  <span class="badge bg-primary-subtle text-primary extra-small">${escapeMulensHtml(fav.tag || 'Gallery')}</span>
+                  <button class="btn btn-danger btn-xs rounded-circle remove-fav-btn" data-id="${escapeMulensHtml(fav.id)}" title="Remove from Favorites">
                     <i class="bi bi-trash-fill"></i>
                   </button>
                 </div>
                 <div class="text-white extra-small">
-                  <div class="fw-bold text-truncate">${fav.title}</div>
-                  <div class="opacity-75">${fav.author}</div>
+                  <div class="fw-bold text-truncate">${escapeMulensHtml(fav.title)}</div>
+                  <div class="opacity-75">${escapeMulensHtml(fav.author)}</div>
                 </div>
               </div>
             </div>
@@ -1678,33 +1720,33 @@ if (adminMfaLogoutBtn) {
             <div class="col-6 col-md-4">
               <div class="memory-card memory-card-trigger fav-photo-card shadow-sm position-relative rounded-3 overflow-hidden ${isAlbum ? 'album-card-stacked' : ''}"
                    style="height: 180px; cursor: pointer;"
-                   data-id="${mem.id}"
-                   data-title="${mem.title.replace(/"/g, '&quot;')}"
-                   data-img="${safeImg}"
-                   data-album="${albumJson}"
-                   data-author="${authorName.replace(/"/g, '&quot;')}"
-                   data-author-role="${authorRole.replace(/"/g, '&quot;')}"
-                   data-author-avatar="${authorAvatar}"
-                   data-location="${(mem.location || 'Campus').replace(/"/g, '&quot;')}"
-                   data-date="${mem.date || 'Recent'}"
-                   data-tag="${mem.badgeLabel || mem.category || 'Gallery'}"
-                   data-desc="${(mem.description || mem.title).replace(/"/g, '&quot;')}">
-                <img src="${safeImg}" alt="${mem.title.replace(/"/g, '&quot;')}" class="fav-photo-img" loading="lazy">
+                   data-id="${escapeMulensHtml(mem.id)}"
+                   data-title="${escapeMulensHtml(mem.title)}"
+                   data-img="${escapeMulensHtml(safeImg)}"
+                   data-album="${escapeMulensHtml(albumJson)}"
+                   data-author="${escapeMulensHtml(authorName)}"
+                   data-author-role="${escapeMulensHtml(authorRole)}"
+                   data-author-avatar="${escapeMulensHtml(authorAvatar)}"
+                   data-location="${escapeMulensHtml((mem.location || 'Campus'))}"
+                   data-date="${escapeMulensHtml(mem.date || 'Recent')}"
+                   data-tag="${escapeMulensHtml(mem.badgeLabel || mem.category || 'Gallery')}"
+                   data-desc="${escapeMulensHtml((mem.description || mem.title))}">
+                <img src="${escapeMulensHtml(safeMulensMediaUrl(safeImg))}" alt="${escapeMulensHtml(mem.title)}" class="fav-photo-img" loading="lazy">
                 <div class="fav-photo-overlay d-flex flex-column justify-content-between p-2">
                   <div class="d-flex justify-content-between align-items-center gap-1">
                     <div class="d-flex align-items-center gap-1 overflow-hidden">
                       ${getStatusBadgeHtml(mem.status)}
                     </div>
                     ${canDel ? `
-                    <button class="btn btn-danger btn-xs px-2 py-1 rounded-pill delete-memory-trigger shadow-sm" data-id="${mem.id}" title="Delete Memory Album">
+                    <button class="btn btn-danger btn-xs px-2 py-1 rounded-pill delete-memory-trigger shadow-sm" data-id="${escapeMulensHtml(mem.id)}" title="Delete Memory Album">
                       <i class="bi bi-trash-fill"></i>
                     </button>
                     ` : ''}
                   </div>
                   <div class="text-white extra-small mt-2">
-                    <div class="fw-bold text-truncate">${mem.title}</div>
+                    <div class="fw-bold text-truncate">${escapeMulensHtml(mem.title)}</div>
                     <div class="opacity-75 d-flex justify-content-between align-items-center mt-1">
-                      <span><i class="bi bi-geo-alt me-1"></i>${mem.location || 'Campus'}</span>
+                      <span><i class="bi bi-geo-alt me-1"></i>${escapeMulensHtml(mem.location || 'Campus')}</span>
                       ${isAlbum ? `<span class="badge bg-warning text-dark extra-small">${albumImgs.length} Photos</span>` : ''}
                     </div>
                   </div>
@@ -2291,35 +2333,35 @@ if (registerForm) {
           const tagsStr = Array.isArray(mem.tags) ? mem.tags.join(' ') : '';
           const searchHaystack = `${mem.title} ${mem.category} ${mem.badgeLabel} ${tagsStr} ${mem.location} ${mem.description}`.toLowerCase();
 
-          const aspectInlineStyle = mem.aspectRatio ? `style="aspect-ratio: ${mem.aspectRatio};"` : '';
+          const aspectInlineStyle = /^\d+(?:\.\d+)?(?:\s*\/\s*\d+(?:\.\d+)?)?$/.test(String(mem.aspectRatio || "").trim()) ? `style="aspect-ratio: ${mem.aspectRatio};"` : '';
           const aspectClass = mem.aspectRatio ? '' : (mem.aspectRatioClass || 'ratio-portrait-4-5');
 
           return `
-          <div class="memory-item" data-category="${mem.category}" data-tag="${mem.category}" data-search="${searchHaystack}" data-aos="fade-up" data-aos-delay="${(index % 4) * 50 + 100}">
-            <div class="memory-card memory-card-trigger ${aspectClass} ${isAlbum ? 'album-card-stacked' : ''}" ${aspectInlineStyle}
+          <div class="memory-item" data-category="${escapeMulensHtml(mem.category)}" data-tag="${escapeMulensHtml(mem.category)}" data-search="${escapeMulensHtml(searchHaystack)}" data-aos="fade-up" data-aos-delay="${(index % 4) * 50 + 100}">
+            <div class="memory-card memory-card-trigger ${escapeMulensHtml(aspectClass)} ${isAlbum ? 'album-card-stacked' : ''}" ${aspectInlineStyle}
                  data-custom-uploaded="${mem.id && mem.id.startsWith('mem_custom_') ? 'true' : 'false'}"
-                 data-id="${mem.id}"
-                 data-title="${mem.title.replace(/"/g, '&quot;')}"
-                 data-img="${safeImg}"
-                 data-album="${albumJson}"
-                 data-author="${mem.author.name.replace(/"/g, '&quot;')}"
-                 data-author-role="${(mem.author.role || 'Contributor').replace(/"/g, '&quot;')}"
-                 data-author-avatar="${mem.author.avatarUrl}"
-                 data-location="${mem.location.replace(/"/g, '&quot;')}"
-                 data-date="${mem.date}"
-                 data-desc="${(mem.description || mem.title).replace(/"/g, '&quot;')}"
-                 data-tag="${mem.badgeLabel}">
-              <img src="${safeImg}" alt="${mem.title.replace(/"/g, '&quot;')}" class="memory-img" loading="lazy">
-              
+                 data-id="${escapeMulensHtml(mem.id)}"
+                 data-title="${escapeMulensHtml(mem.title)}"
+                 data-img="${escapeMulensHtml(safeImg)}"
+                 data-album="${escapeMulensHtml(albumJson)}"
+                 data-author="${escapeMulensHtml(mem.author.name)}"
+                 data-author-role="${escapeMulensHtml((mem.author.role || 'Contributor'))}"
+                 data-author-avatar="${escapeMulensHtml(mem.author.avatarUrl)}"
+                 data-location="${escapeMulensHtml(mem.location)}"
+                 data-date="${escapeMulensHtml(mem.date)}"
+                 data-desc="${escapeMulensHtml((mem.description || mem.title))}"
+                 data-tag="${escapeMulensHtml(mem.badgeLabel)}">
+              <img src="${escapeMulensHtml(safeMulensMediaUrl(safeImg))}" alt="${escapeMulensHtml(mem.title)}" class="memory-img" loading="lazy">
+
               <div class="memory-hover-overlay">
                 <div class="hover-top-bar d-flex justify-content-between align-items-center">
                   <div class="d-flex align-items-center gap-1">
-                    <span class="hover-category-badge">${mem.badgeIcon ? `<i class="bi ${mem.badgeIcon} me-1"></i>` : ''}${mem.badgeLabel}</span>
+                    <span class="hover-category-badge">${mem.badgeIcon ? `<i class="bi ${escapeMulensHtml(mem.badgeIcon)} me-1"></i>` : ''}${escapeMulensHtml(mem.badgeLabel)}</span>
                     ${isAlbum ? `<span class="badge bg-warning text-dark border-0 fw-bold shadow-sm extra-small"><i class="bi bi-images me-1"></i>ALBUM (${albumImgs.length})</span>` : ''}
                   </div>
                   <div class="d-flex align-items-center gap-2">
                     ${canDeleteMemory(mem) ? `
-                    <button class="btn btn-danger btn-xs px-2 py-1 rounded-pill delete-memory-trigger shadow-sm" data-id="${mem.id}" title="Delete Memory Album">
+                    <button class="btn btn-danger btn-xs px-2 py-1 rounded-pill delete-memory-trigger shadow-sm" data-id="${escapeMulensHtml(mem.id)}" title="Delete Memory Album">
                       <i class="bi bi-trash-fill"></i>
                     </button>
                     ` : ''}
@@ -2329,17 +2371,17 @@ if (registerForm) {
                   </div>
                 </div>
                 <div class="hover-bottom-info">
-                  <h3 class="hover-photo-title">${mem.title}</h3>
+                  <h3 class="hover-photo-title">${escapeMulensHtml(mem.title)}</h3>
                   <div class="hover-meta-row d-flex align-items-center justify-content-between">
                     <div class="d-flex align-items-center gap-2">
-                      <img src="${mem.author.avatarUrl}" alt="${mem.author.name}" class="author-avatar">
+                      <img src="${escapeMulensHtml(safeMulensMediaUrl(mem.author.avatarUrl))}" alt="${escapeMulensHtml(mem.author.name)}" class="author-avatar">
                       <div>
-                        <div class="author-name">${mem.author.name}</div>
-                        <div class="photo-location"><i class="bi bi-geo-alt-fill text-cyan me-1"></i>${mem.location}</div>
+                        <div class="author-name">${escapeMulensHtml(mem.author.name)}</div>
+                        <div class="photo-location"><i class="bi bi-geo-alt-fill text-cyan me-1"></i>${escapeMulensHtml(mem.location)}</div>
                       </div>
                     </div>
                     <div class="photo-likes-pill">
-                      <i class="bi bi-heart-fill text-danger me-1"></i><span class="like-count">${mem.likesCount || 1}</span>
+                      <i class="bi bi-heart-fill text-danger me-1"></i><span class="like-count">${escapeMulensHtml(mem.likesCount || 1)}</span>
                     </div>
                   </div>
                 </div>
@@ -2469,47 +2511,47 @@ if (registerForm) {
 
       return `
         <div class="col-md-6 col-lg-3" data-aos="fade-up" data-aos-delay="${(idx % 4) * 100 + 100}">
-          <div class="campus-event-card shadow-sm h-100" data-event-id="${evt.id}">
+          <div class="campus-event-card shadow-sm h-100" data-event-id="${escapeMulensHtml(evt.id)}">
             <div class="event-banner-wrap">
-              <img src="${bannerImg}" alt="${evt.title.replace(/"/g, '&quot;')}" class="event-banner-img" loading="lazy">
+              <img src="${escapeMulensHtml(safeMulensMediaUrl(bannerImg))}" alt="${escapeMulensHtml(evt.title)}" class="event-banner-img" loading="lazy">
               <div class="event-banner-overlay"></div>
               <div class="event-floating-date">
-                <div class="date-day">${evt.day || '15'}</div>
-                <div class="date-month">${evt.month || 'MAY'}</div>
+                <div class="date-day">${escapeMulensHtml(evt.day || '15')}</div>
+                <div class="date-month">${escapeMulensHtml(evt.month || 'MAY')}</div>
               </div>
               <div class="event-floating-category">
-                <span class="badge rounded-pill ${catClass} border shadow-sm">${evt.category}</span>
+                <span class="badge rounded-pill ${escapeMulensHtml(catClass)} border shadow-sm">${escapeMulensHtml(evt.category)}</span>
               </div>
             </div>
 
             <div class="event-card-body">
               <div class="event-organizer-row">
-                <img src="${orgLogo}" alt="${evt.organizer.replace(/"/g, '&quot;')}" class="event-organizer-logo">
-                <span class="event-organizer-name text-truncate">${evt.organizer}</span>
+                <img src="${escapeMulensHtml(safeMulensMediaUrl(orgLogo))}" alt="${escapeMulensHtml(evt.organizer)}" class="event-organizer-logo">
+                <span class="event-organizer-name text-truncate">${escapeMulensHtml(evt.organizer)}</span>
               </div>
 
-              <h4 class="event-card-title mb-2" title="${evt.title.replace(/"/g, '&quot;')}">${evt.title}</h4>
+              <h4 class="event-card-title mb-2" title="${escapeMulensHtml(evt.title)}">${escapeMulensHtml(evt.title)}</h4>
 
               <div class="event-meta-list">
                 <div class="event-meta-item">
                   <i class="bi bi-geo-alt-fill"></i>
-                  <span class="text-truncate">${evt.location}</span>
+                  <span class="text-truncate">${escapeMulensHtml(evt.location)}</span>
                 </div>
                 <div class="event-meta-item">
                   <i class="bi bi-clock"></i>
-                  <span>${evt.time}</span>
+                  <span>${escapeMulensHtml(evt.time)}</span>
                 </div>
                 <div class="event-meta-item">
                   <i class="bi bi-people"></i>
-                  <span class="text-truncate">${evt.audience}</span>
+                  <span class="text-truncate">${escapeMulensHtml(evt.audience)}</span>
                 </div>
               </div>
 
               <div class="event-card-footer">
                 <div>
-                  <span class="badge bg-secondary-subtle text-secondary border extra-small">${evt.entryFee || 'Free Entry'}</span>
+                  <span class="badge bg-secondary-subtle text-secondary border extra-small">${escapeMulensHtml(evt.entryFee || 'Free Entry')}</span>
                 </div>
-                <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3 view-event-details-btn" data-event-id="${evt.id}">
+                <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3 view-event-details-btn" data-event-id="${escapeMulensHtml(evt.id)}">
                   <i class="bi bi-info-circle me-1"></i> View Details
                 </button>
               </div>
@@ -2589,48 +2631,48 @@ if (registerForm) {
 
       return `
         <div class="col-md-6 col-lg-4">
-          <div class="campus-event-card shadow-sm h-100 ${isPast ? 'opacity-75' : ''}" data-event-id="${evt.id}">
+          <div class="campus-event-card shadow-sm h-100 ${isPast ? 'opacity-75' : ''}" data-event-id="${escapeMulensHtml(evt.id)}">
             <div class="event-banner-wrap">
-              <img src="${bannerImg}" alt="${evt.title.replace(/"/g, '&quot;')}" class="event-banner-img" loading="lazy">
+              <img src="${escapeMulensHtml(safeMulensMediaUrl(bannerImg))}" alt="${escapeMulensHtml(evt.title)}" class="event-banner-img" loading="lazy">
               <div class="event-banner-overlay"></div>
               <div class="event-floating-date">
-                <div class="date-day">${evt.day || '15'}</div>
-                <div class="date-month">${evt.month || 'MAY'}</div>
+                <div class="date-day">${escapeMulensHtml(evt.day || '15')}</div>
+                <div class="date-month">${escapeMulensHtml(evt.month || 'MAY')}</div>
               </div>
               <div class="event-floating-category d-flex gap-1">
-                <span class="badge rounded-pill ${catClass} border shadow-sm">${evt.category}</span>
+                <span class="badge rounded-pill ${escapeMulensHtml(catClass)} border shadow-sm">${escapeMulensHtml(evt.category)}</span>
                 ${isPast ? '<span class="badge rounded-pill bg-dark text-white border shadow-sm">Past</span>' : (status === 'Today' ? '<span class="badge rounded-pill bg-danger text-white border shadow-sm">Today</span>' : '')}
               </div>
             </div>
 
             <div class="event-card-body">
               <div class="event-organizer-row">
-                <img src="${orgLogo}" alt="${evt.organizer.replace(/"/g, '&quot;')}" class="event-organizer-logo">
-                <span class="event-organizer-name text-truncate">${evt.organizer}</span>
+                <img src="${escapeMulensHtml(safeMulensMediaUrl(orgLogo))}" alt="${escapeMulensHtml(evt.organizer)}" class="event-organizer-logo">
+                <span class="event-organizer-name text-truncate">${escapeMulensHtml(evt.organizer)}</span>
               </div>
 
-              <h4 class="event-card-title mb-2" title="${evt.title.replace(/"/g, '&quot;')}">${evt.title}</h4>
+              <h4 class="event-card-title mb-2" title="${escapeMulensHtml(evt.title)}">${escapeMulensHtml(evt.title)}</h4>
 
               <div class="event-meta-list">
                 <div class="event-meta-item">
                   <i class="bi bi-geo-alt-fill"></i>
-                  <span class="text-truncate">${evt.location}</span>
+                  <span class="text-truncate">${escapeMulensHtml(evt.location)}</span>
                 </div>
                 <div class="event-meta-item">
                   <i class="bi bi-clock"></i>
-                  <span>${evt.time}</span>
+                  <span>${escapeMulensHtml(evt.time)}</span>
                 </div>
                 <div class="event-meta-item">
                   <i class="bi bi-people"></i>
-                  <span class="text-truncate">${evt.audience}</span>
+                  <span class="text-truncate">${escapeMulensHtml(evt.audience)}</span>
                 </div>
               </div>
 
               <div class="event-card-footer">
                 <div>
-                  <span class="badge bg-secondary-subtle text-secondary border extra-small">${evt.entryFee || 'Free Entry'}</span>
+                  <span class="badge bg-secondary-subtle text-secondary border extra-small">${escapeMulensHtml(evt.entryFee || 'Free Entry')}</span>
                 </div>
-                <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3 view-event-details-btn" data-event-id="${evt.id}">
+                <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3 view-event-details-btn" data-event-id="${escapeMulensHtml(evt.id)}">
                   <i class="bi bi-info-circle me-1"></i> View Details
                 </button>
               </div>
@@ -2699,7 +2741,7 @@ if (registerForm) {
     if (orgLogoEl) orgLogoEl.src = evt.organizerLogo ? normalizeImgUrl(evt.organizerLogo) : 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?q=80&w=150&auto=format&fit=crop';
     if (orgNameEl) orgNameEl.innerText = evt.organizer;
     if (orgRoleEl) orgRoleEl.innerText = evt.organizerRole || 'Official University Club & Chapter';
-    if (orgSubEl) orgSubEl.innerHTML = `<i class="bi bi-people me-1"></i> Organized by ${evt.organizer}`;
+    if (orgSubEl) orgSubEl.innerHTML = `<i class="bi bi-people me-1"></i> Organized by ${escapeMulensHtml(evt.organizer)}`;
     if (dateEl) dateEl.innerText = `${evt.date}${evt.year ? `, ${evt.year}` : ''}`;
     if (timeEl) timeEl.innerText = evt.time;
     if (locEl) locEl.innerText = `${evt.location}${evt.venueDetail ? ` (${evt.venueDetail})` : ''}`;
@@ -2715,7 +2757,7 @@ if (registerForm) {
         highlightsList.innerHTML = evt.highlights.map(h => `
           <li class="d-flex align-items-start gap-2 small text-muted">
             <i class="bi bi-check-circle-fill text-success flex-shrink-0 mt-1"></i>
-            <span>${h}</span>
+            <span>${escapeMulensHtml(h)}</span>
           </li>
         `).join('');
       } else {
@@ -2736,10 +2778,15 @@ if (registerForm) {
         if (!currentlySelectedEvent) return;
         const currentUser = getCurrentUser();
         const studentName = currentUser ? currentUser.name : 'Student';
-        
+
         if (currentlySelectedEvent.registrationUrl && currentlySelectedEvent.registrationUrl.startsWith('http') && !currentlySelectedEvent.registrationUrl.includes('google.com')) {
           showToast(`Opening registration portal for ${currentlySelectedEvent.title}...`, 'info');
-          window.open(currentlySelectedEvent.registrationUrl, '_blank');
+          const registrationUrl = safeMulensMediaUrl(currentlySelectedEvent.registrationUrl);
+          if (!/^https?:\/\//i.test(registrationUrl)) {
+            showToast('Invalid registration URL.', 'warning');
+            return;
+          }
+          window.open(registrationUrl, '_blank', 'noopener,noreferrer');
         } else {
           showToast(`Seat Confirmed for ${studentName}! Registration details recorded for ${currentlySelectedEvent.title}.`, 'success');
           const modalEl = document.getElementById('eventDetailsModal');
@@ -2886,27 +2933,27 @@ if (registerForm) {
       return `
         <tr>
           <td>
-            <img src="${bannerImg}" alt="${evt.title.replace(/"/g, '&quot;')}" class="rounded border shadow-sm" style="width: 58px; height: 42px; object-fit: cover;">
+            <img src="${escapeMulensHtml(safeMulensMediaUrl(bannerImg))}" alt="${escapeMulensHtml(evt.title)}" class="rounded border shadow-sm" style="width: 58px; height: 42px; object-fit: cover;">
           </td>
           <td>
-            <div class="fw-bold text-truncate" style="max-width: 200px;">${evt.title}</div>
+            <div class="fw-bold text-truncate" style="max-width: 200px;">${escapeMulensHtml(evt.title)}</div>
             <div class="d-flex align-items-center gap-1 mt-1">
-              <span class="badge bg-primary-subtle text-primary extra-small">${evt.category}</span>
-              <span class="text-muted extra-small text-truncate" style="max-width: 140px;">${evt.audience}</span>
+              <span class="badge bg-primary-subtle text-primary extra-small">${escapeMulensHtml(evt.category)}</span>
+              <span class="text-muted extra-small text-truncate" style="max-width: 140px;">${escapeMulensHtml(evt.audience)}</span>
             </div>
           </td>
           <td>
-            <div class="fw-semibold text-truncate" style="max-width: 130px;">${evt.date}${evt.year ? `, ${evt.year}` : ''}</div>
-            <div class="text-muted extra-small"><i class="bi bi-clock me-1"></i>${evt.time}</div>
+            <div class="fw-semibold text-truncate" style="max-width: 130px;">${escapeMulensHtml(evt.date)}${evt.year ? `, ${escapeMulensHtml(evt.year)}` : ''}</div>
+            <div class="text-muted extra-small"><i class="bi bi-clock me-1"></i>${escapeMulensHtml(evt.time)}</div>
           </td>
           <td>
-            <div class="text-truncate" style="max-width: 140px;"><i class="bi bi-geo-alt-fill text-danger me-1"></i>${evt.location}</div>
-            <div class="text-muted extra-small text-truncate" style="max-width: 140px;">${evt.venueDetail || ''}</div>
+            <div class="text-truncate" style="max-width: 140px;"><i class="bi bi-geo-alt-fill text-danger me-1"></i>${escapeMulensHtml(evt.location)}</div>
+            <div class="text-muted extra-small text-truncate" style="max-width: 140px;">${escapeMulensHtml(evt.venueDetail || '')}</div>
           </td>
           <td>
             <div class="d-flex align-items-center gap-2">
-              <img src="${orgLogo}" alt="${evt.organizer}" class="rounded-circle border" style="width: 22px; height: 22px; object-fit: cover;">
-              <span class="fw-semibold text-truncate extra-small" style="max-width: 110px;">${evt.organizer}</span>
+              <img src="${escapeMulensHtml(safeMulensMediaUrl(orgLogo))}" alt="${escapeMulensHtml(evt.organizer)}" class="rounded-circle border" style="width: 22px; height: 22px; object-fit: cover;">
+              <span class="fw-semibold text-truncate extra-small" style="max-width: 110px;">${escapeMulensHtml(evt.organizer)}</span>
             </div>
           </td>
           <td>
@@ -2914,13 +2961,13 @@ if (registerForm) {
           </td>
           <td class="text-end">
             <div class="btn-group btn-group-sm">
-              <button type="button" class="btn btn-outline-info btn-xs preview-admin-event-btn" data-id="${evt.id}" title="Preview Event Modal">
+              <button type="button" class="btn btn-outline-info btn-xs preview-admin-event-btn" data-id="${escapeMulensHtml(evt.id)}" title="Preview Event Modal">
                 <i class="bi bi-eye-fill"></i>
               </button>
-              <button type="button" class="btn btn-outline-primary btn-xs edit-admin-event-btn" data-id="${evt.id}" title="Edit Event Details">
+              <button type="button" class="btn btn-outline-primary btn-xs edit-admin-event-btn" data-id="${escapeMulensHtml(evt.id)}" title="Edit Event Details">
                 <i class="bi bi-pencil-fill"></i>
               </button>
-              <button type="button" class="btn btn-outline-danger btn-xs delete-admin-event-btn" data-id="${evt.id}" title="Delete Event">
+              <button type="button" class="btn btn-outline-danger btn-xs delete-admin-event-btn" data-id="${escapeMulensHtml(evt.id)}" title="Delete Event">
                 <i class="bi bi-trash-fill"></i>
               </button>
             </div>
@@ -3280,6 +3327,19 @@ if (registerForm) {
       .replace(/'/g, '&#039;');
   }
 
+  async function fetchVoicesForCurrentUser() {
+    const user = getCurrentUser();
+    const admin = isAdminUser(user);
+    const result = await fetchAllCampusVoices(admin);
+
+    if (getCurrentUser()?.id !== user?.id ||
+        isAdminUser(getCurrentUser()) !== admin) {
+      return null;
+    }
+
+    return result;
+  }
+
   function getAllCampusVoices() {
     if (window.__VOICES_GLOBAL && Array.isArray(window.__VOICES_GLOBAL.voices)) {
       return window.__VOICES_GLOBAL.voices;
@@ -3411,14 +3471,14 @@ if (registerForm) {
               </div>
               <div class="d-flex align-items-center justify-content-between pt-3 border-top mt-2">
                 <div class="d-flex align-items-center gap-3">
-                  <img src="${avatarUrl}" class="voice-avatar rounded-circle" alt="${authorName}" style="width: 44px; height: 44px; object-fit: cover;">
+                  <img src="${escapeMulensHtml(safeMulensMediaUrl(avatarUrl))}" class="voice-avatar rounded-circle" alt="${authorName}" style="width: 44px; height: 44px; object-fit: cover;">
                   <div>
                     <div class="fw-bold small ${isAnon ? 'fst-italic text-muted' : ''}">${authorName}</div>
                     <div class="text-muted extra-small">${deptBatch}</div>
                   </div>
                 </div>
                 <div class="text-muted extra-small">
-                  <i class="bi bi-clock me-1"></i>${dateStr}
+                  <i class="bi bi-clock me-1"></i>${escapeMulensHtml(dateStr)}
                 </div>
               </div>
             </div>
@@ -3434,7 +3494,7 @@ if (registerForm) {
                 ${safeEscapeHtml(v.category || 'Campus Memory')}
               </span>
               <span class="text-muted extra-small">
-                <i class="bi bi-clock me-1"></i>${dateStr}
+                <i class="bi bi-clock me-1"></i>${escapeMulensHtml(dateStr)}
               </span>
             </div>
             <div class="voice-quote-text mb-3" style="font-size: 0.95rem; line-height: 1.6;">
@@ -3442,7 +3502,7 @@ if (registerForm) {
             </div>
           </div>
           <div class="d-flex align-items-center gap-3 pt-3 border-top mt-auto">
-            <img src="${avatarUrl}" class="voice-avatar rounded-circle" alt="${authorName}" style="width: 36px; height: 36px; object-fit: cover;">
+            <img src="${escapeMulensHtml(safeMulensMediaUrl(avatarUrl))}" class="voice-avatar rounded-circle" alt="${authorName}" style="width: 36px; height: 36px; object-fit: cover;">
             <div>
               <div class="fw-bold extra-small ${isAnon ? 'fst-italic text-muted' : ''}">${authorName}</div>
               <div class="text-muted extra-small" style="font-size: 0.72rem;">${deptBatch}</div>
@@ -3531,14 +3591,14 @@ if (registerForm) {
             </div>
             <div class="d-flex align-items-center justify-content-between pt-3 border-top mt-auto">
               <div class="d-flex align-items-center gap-2">
-                <img src="${avatarUrl}" class="voice-avatar rounded-circle" alt="${authorName}" style="width: 34px; height: 34px; object-fit: cover;">
+                <img src="${escapeMulensHtml(safeMulensMediaUrl(avatarUrl))}" class="voice-avatar rounded-circle" alt="${authorName}" style="width: 34px; height: 34px; object-fit: cover;">
                 <div class="text-truncate" style="max-width: 140px;">
                   <div class="fw-bold extra-small text-truncate ${isAnon ? 'fst-italic text-muted' : ''}">${authorName}</div>
                   <div class="text-muted extra-small text-truncate" style="font-size: 0.7rem;">${deptBatch}</div>
                 </div>
               </div>
               <div class="text-muted extra-small" style="font-size: 0.7rem;">
-                ${dateStr}
+                ${escapeMulensHtml(dateStr)}
               </div>
             </div>
           </div>
@@ -3610,7 +3670,7 @@ if (registerForm) {
       }
 
       return `
-        <tr data-voice-id="${v.id}">
+        <tr data-voice-id="${escapeMulensHtml(v.id)}">
           <td>
             <span class="voice-category-badge ${badgeClass}">${safeEscapeHtml(v.category || 'Memory')}</span>
           </td>
@@ -3632,29 +3692,29 @@ if (registerForm) {
             ${statusBadge}
           </td>
           <td>
-            <span class="text-muted extra-small">${dateStr}</span>
+            <span class="text-muted extra-small">${escapeMulensHtml(dateStr)}</span>
           </td>
           <td class="text-end">
             <div class="btn-group btn-group-sm">
-              <button type="button" class="btn btn-outline-info btn-xs admin-voice-view-btn" data-id="${v.id}" title="View Details">
+              <button type="button" class="btn btn-outline-info btn-xs admin-voice-view-btn" data-id="${escapeMulensHtml(v.id)}" title="View Details">
                 <i class="bi bi-eye-fill"></i>
               </button>
               ${v.status !== 'approved' ? `
-                <button type="button" class="btn btn-outline-success btn-xs admin-voice-approve-btn" data-id="${v.id}" title="Approve & Publish">
+                <button type="button" class="btn btn-outline-success btn-xs admin-voice-approve-btn" data-id="${escapeMulensHtml(v.id)}" title="Approve & Publish">
                   <i class="bi bi-check-lg"></i> Approve
                 </button>
               ` : ''}
               ${v.status !== 'rejected' ? `
-                <button type="button" class="btn btn-outline-warning btn-xs admin-voice-reject-btn" data-id="${v.id}" title="Reject Submission">
+                <button type="button" class="btn btn-outline-warning btn-xs admin-voice-reject-btn" data-id="${escapeMulensHtml(v.id)}" title="Reject Submission">
                   <i class="bi bi-x-lg"></i> Reject
                 </button>
               ` : ''}
               ${v.status === 'approved' ? `
-                <button type="button" class="btn ${isFeatured ? 'btn-warning' : 'btn-outline-primary'} btn-xs admin-voice-feature-btn" data-id="${v.id}" title="${isFeatured ? 'Remove as Featured Voice' : 'Set as Featured Voice'}">
+                <button type="button" class="btn ${isFeatured ? 'btn-warning' : 'btn-outline-primary'} btn-xs admin-voice-feature-btn" data-id="${escapeMulensHtml(v.id)}" title="${isFeatured ? 'Remove as Featured Voice' : 'Set as Featured Voice'}">
                   <i class="bi bi-star-fill"></i> ${isFeatured ? 'Featured' : 'Feature'}
                 </button>
               ` : ''}
-              <button type="button" class="btn btn-outline-danger btn-xs admin-voice-delete-btn" data-id="${v.id}" title="Delete Voice">
+              <button type="button" class="btn btn-outline-danger btn-xs admin-voice-delete-btn" data-id="${escapeMulensHtml(v.id)}" title="Delete Voice">
                 <i class="bi bi-trash-fill"></i>
               </button>
             </div>
@@ -3681,7 +3741,7 @@ if (registerForm) {
         const dateEl = document.getElementById('admin-view-voice-date');
         const actionsEl = document.getElementById('admin-view-voice-actions');
 
-        if (idEl) idEl.innerText = `ID: ${voice.id}`;
+        if (idEl) idEl.innerText = `ID: ${escapeMulensHtml(voice.id)}`;
         if (catEl) {
           catEl.className = `voice-category-badge ${getVoiceCategoryBadgeClass(voice.category)}`;
           catEl.innerText = voice.category || 'Campus Memory';
@@ -3701,12 +3761,12 @@ if (registerForm) {
           actionsEl.innerHTML = `
             <button type="button" class="btn btn-secondary btn-sm px-4 rounded-pill" data-bs-dismiss="modal">Close</button>
             ${voice.status !== 'approved' ? `
-              <button type="button" class="btn btn-success btn-sm px-4 rounded-pill fw-bold" id="modal-approve-voice-btn" data-id="${voice.id}">
+              <button type="button" class="btn btn-success btn-sm px-4 rounded-pill fw-bold" id="modal-approve-voice-btn" data-id="${escapeMulensHtml(voice.id)}">
                 <i class="bi bi-check-circle-fill me-1"></i> Approve & Publish
               </button>
             ` : ''}
             ${voice.status !== 'rejected' ? `
-              <button type="button" class="btn btn-warning btn-sm px-4 rounded-pill fw-bold" id="modal-reject-voice-btn" data-id="${voice.id}">
+              <button type="button" class="btn btn-warning btn-sm px-4 rounded-pill fw-bold" id="modal-reject-voice-btn" data-id="${escapeMulensHtml(voice.id)}">
                 <i class="bi bi-x-circle-fill me-1"></i> Reject
               </button>
             ` : ''}
@@ -3803,7 +3863,7 @@ if (registerForm) {
       return;
     }
 
-    if (resp.body && Array.isArray(resp.body.voices)) {
+    if (isAdminUser(getCurrentUser()) && resp.body && Array.isArray(resp.body.voices)) {
       window.__VOICES_GLOBAL = {
         voices: resp.body.voices,
         featuredVoiceId: resp.body.featuredVoiceId || null
@@ -3919,7 +3979,7 @@ if (registerForm) {
 
             // Refresh authoritative global voices from storage immediately
             try {
-              const freshVoices = await fetchAllCampusVoices();
+              const freshVoices = await fetchVoicesForCurrentUser();
               if (freshVoices && Array.isArray(freshVoices.voices)) {
                 window.__VOICES_GLOBAL = {
                   voices: freshVoices.voices,
@@ -4036,7 +4096,7 @@ if (registerForm) {
       refreshBtn.onclick = async () => {
         showToast('Refreshing Campus Voices from server...', 'info');
         try {
-          const freshData = await fetchAllCampusVoices();
+          const freshData = await fetchVoicesForCurrentUser();
           if (freshData && Array.isArray(freshData.voices)) {
             window.__VOICES_GLOBAL = {
               voices: freshData.voices,
@@ -4062,7 +4122,7 @@ if (registerForm) {
           return;
         }
 
-        if (resp.body && Array.isArray(resp.body.voices)) {
+        if (isAdminUser(getCurrentUser()) && resp.body && Array.isArray(resp.body.voices)) {
           window.__VOICES_GLOBAL = {
             voices: resp.body.voices,
             featuredVoiceId: resp.body.featuredVoiceId || null
@@ -4093,19 +4153,19 @@ if (registerForm) {
       <div class="row g-0 align-items-center">
         <div class="col-lg-7">
           <div class="potw-img-wrapper position-relative overflow-hidden">
-            <span class="potw-badge"><i class="bi bi-award-fill me-1"></i> ${potw.badgeLabel || 'Winner • Photo Of The Week'}</span>
-            <img src="${normalizeImgUrl(potw.imageUrl)}" alt="${potw.title}" class="potw-img w-100 object-fit-cover" style="max-height: 480px;" loading="lazy">
+            <span class="potw-badge"><i class="bi bi-award-fill me-1"></i> ${escapeMulensHtml(potw.badgeLabel || 'Winner • Photo Of The Week')}</span>
+            <img src="${escapeMulensHtml(safeMulensMediaUrl(normalizeImgUrl(potw.imageUrl)))}" alt="${escapeMulensHtml(potw.title)}" class="potw-img w-100 object-fit-cover" style="max-height: 480px;" loading="lazy">
           </div>
         </div>
         <div class="col-lg-5 p-4 p-lg-5">
           <div class="d-flex align-items-center gap-2 mb-3 text-muted small">
-            <span><i class="bi bi-geo-alt-fill text-danger me-1"></i> ${potw.location || 'Campus Quad'}</span>
+            <span><i class="bi bi-geo-alt-fill text-danger me-1"></i> ${escapeMulensHtml(potw.location || 'Campus Quad')}</span>
             <span>•</span>
-            <span><i class="bi bi-clock me-1"></i> ${potw.date || 'Weekly Spotlight'}</span>
+            <span><i class="bi bi-clock me-1"></i> ${escapeMulensHtml(potw.date || 'Weekly Spotlight')}</span>
           </div>
-          <h3 class="font-heading fs-2 mb-3">${potw.title}</h3>
+          <h3 class="font-heading fs-2 mb-3">${escapeMulensHtml(potw.title)}</h3>
           <p class="text-muted mb-4 font-serif fst-italic">
-            "${potw.description}"
+            "${escapeMulensHtml(potw.description)}"
           </p>
 
           <div class="bg-body-secondary p-3 rounded-3 mb-4 d-flex align-items-center justify-content-between flex-wrap gap-2 text-muted extra-small">
@@ -4117,10 +4177,10 @@ if (registerForm) {
 
           <div class="d-flex align-items-center justify-content-between pt-3 border-top">
             <div class="d-flex align-items-center gap-3">
-              <img src="${potw.author ? potw.author.avatarUrl : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=200'}" alt="${potw.author ? potw.author.name : 'Photographer'}" class="author-avatar" style="width: 46px; height: 46px;">
+              <img src="${escapeMulensHtml(safeMulensMediaUrl(potw.author ? potw.author.avatarUrl : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=200'))}" alt="${escapeMulensHtml(potw.author ? potw.author.name : 'Photographer')}" class="author-avatar" style="width: 46px; height: 46px;">
               <div>
-                <div class="fw-bold">${potw.author ? potw.author.name : 'Featured Creator'}</div>
-                <div class="text-muted small">${potw.author ? potw.author.role : 'Campus Photographer'}</div>
+                <div class="fw-bold">${escapeMulensHtml(potw.author ? potw.author.name : 'Featured Creator')}</div>
+                <div class="text-muted small">${escapeMulensHtml(potw.author ? potw.author.role : 'Campus Photographer')}</div>
               </div>
             </div>
 
@@ -4152,13 +4212,32 @@ if (registerForm) {
     let allMemories = getAllMemoriesCombined();
     const memToDelete = allMemories.find(m => String(m.id) === memIdStr || m.id === memId);
 
-    if (memToDelete && !canDeleteMemory(memToDelete)) {
+    if (!memToDelete || !canDeleteMemory(memToDelete)) {
       showToast('Permission Denied: You can only delete your own uploaded items.', 'danger');
       return;
     }
 
     // 1. Remove from Supabase Cloud DB & Storage bucket
-    await deleteMemoryFromSupabase(memIdStr);
+    const result = await deleteMemoryFromSupabase(
+      memIdStr,
+      isAdminUser(currentUser)
+    );
+
+    const knownCloudMemory = cachedCloudMemories.some(
+      m => String(m.id) === memIdStr
+    );
+
+    const localOnly = result.status === 404 &&
+      !knownCloudMemory && !!memToDelete;
+
+    if (!result.ok && !localOnly) {
+      showToast('Memory deletion failed. No local data was removed.', 'danger');
+      return;
+    }
+
+    if (result.cleanupPending) {
+      showToast('Memory removed, but media cleanup requires attention.', 'warning');
+    }
 
     // 2. Remove from IndexedDB
     await imageStoreDB.deleteMemory(memIdStr);
@@ -4337,7 +4416,7 @@ if (registerForm) {
       if (fsNextBtn) fsNextBtn.classList.remove('d-none');
       if (fsThumbsRibbon) {
         fsThumbsRibbon.innerHTML = currentActiveAlbumImages.map((src, idx) => `
-          <img src="${src}" class="album-thumb-item rounded-2 border cursor-pointer transition-all ${idx === currentActiveAlbumIndex ? 'border-primary border-3 scale-105 opacity-100 shadow' : 'opacity-60 hover-opacity-100'}" 
+          <img src="${escapeMulensHtml(safeMulensMediaUrl(src))}" class="album-thumb-item rounded-2 border cursor-pointer transition-all ${idx === currentActiveAlbumIndex ? 'border-primary border-3 scale-105 opacity-100 shadow' : 'opacity-60 hover-opacity-100'}"
                style="width: 52px; height: 52px; object-fit: cover;" 
                data-index="${idx}" 
                alt="Thumb ${idx + 1}">
@@ -4549,7 +4628,12 @@ if (registerForm) {
         const currentImg = currentActiveAlbumImages[currentActiveAlbumIndex] || '';
         const title = document.getElementById('modalPhotoTitle')?.innerText || 'Photo';
         const a = document.createElement('a');
-        a.href = currentImg;
+        const safeUrl = safeMulensMediaUrl(currentImg);
+        if (!safeUrl) {
+          showToast('Invalid photo URL.', 'warning');
+          return;
+        }
+        a.href = safeUrl;
         a.download = `${title.replace(/\s+/g, '_')}_photo_${currentActiveAlbumIndex + 1}.jpg`;
         document.body.appendChild(a);
         a.click();
@@ -4726,7 +4810,7 @@ if (registerForm) {
 
       if (albumThumbsRibbon) {
         albumThumbsRibbon.innerHTML = currentActiveAlbumImages.map((src, idx) => `
-          <img src="${src}" class="album-thumb-item rounded-2 border cursor-pointer transition-all ${idx === currentActiveAlbumIndex ? 'border-primary border-3 scale-105' : 'opacity-60 hover-opacity-100'}" 
+          <img src="${escapeMulensHtml(safeMulensMediaUrl(src))}" class="album-thumb-item rounded-2 border cursor-pointer transition-all ${idx === currentActiveAlbumIndex ? 'border-primary border-3 scale-105' : 'opacity-60 hover-opacity-100'}"
                style="width: 54px; height: 54px; object-fit: cover;" 
                data-index="${idx}" 
                alt="Thumb ${idx + 1}">
@@ -4874,7 +4958,7 @@ if (registerForm) {
   quickTagBtns.forEach(tagBtn => {
     tagBtn.addEventListener('click', () => {
       const tag = (tagBtn.getAttribute('data-tag') || '').toLowerCase();
-      
+
       const matchingFilter = document.querySelector(`.filter-btn[data-filter="${tagBtn.getAttribute('data-tag')}"]`);
       if (matchingFilter) {
         matchingFilter.click();
@@ -4882,7 +4966,7 @@ if (registerForm) {
         const filterBtns = document.querySelectorAll('.filter-btn');
         const memoryItems = document.querySelectorAll('.memory-item');
         filterBtns.forEach(b => b.classList.remove('active'));
-        
+
         let foundCount = 0;
         memoryItems.forEach(item => {
           const category = (item.getAttribute('data-category') || '').toLowerCase();
@@ -5059,17 +5143,17 @@ if (registerForm) {
         dashFavGrid.innerHTML = userFavs.map(fav => `
           <div class="col-6 col-md-3">
             <div class="fav-photo-card shadow-sm">
-              <img src="${fav.img}" alt="${fav.title}" class="fav-photo-img" loading="lazy">
+              <img src="${escapeMulensHtml(safeMulensMediaUrl(fav.img))}" alt="${escapeMulensHtml(fav.title)}" class="fav-photo-img" loading="lazy">
               <div class="fav-photo-overlay">
                 <div class="d-flex justify-content-between align-items-center">
-                  <span class="badge bg-primary-subtle text-primary extra-small">${fav.tag || 'Gallery'}</span>
-                  <button class="btn btn-danger btn-xs rounded-circle remove-dash-fav" data-id="${fav.id}" title="Remove Favorite">
+                  <span class="badge bg-primary-subtle text-primary extra-small">${escapeMulensHtml(fav.tag || 'Gallery')}</span>
+                  <button class="btn btn-danger btn-xs rounded-circle remove-dash-fav" data-id="${escapeMulensHtml(fav.id)}" title="Remove Favorite">
                     <i class="bi bi-trash-fill"></i>
                   </button>
                 </div>
                 <div class="text-white extra-small mt-2">
-                  <div class="fw-bold text-truncate">${fav.title}</div>
-                  <div class="opacity-75">${fav.author}</div>
+                  <div class="fw-bold text-truncate">${escapeMulensHtml(fav.title)}</div>
+                  <div class="opacity-75">${escapeMulensHtml(fav.author)}</div>
                 </div>
               </div>
             </div>
@@ -5102,10 +5186,10 @@ if (registerForm) {
       dashRecentGrid.innerHTML = sampleRecent.map(m => `
         <div class="col-6">
           <div class="p-2 bg-body-tertiary rounded-3 border d-flex align-items-center gap-2">
-            <img src="${m.img}" class="rounded-2" style="width: 50px; height: 50px; object-fit: cover;" alt="${m.title}">
+            <img src="${escapeMulensHtml(safeMulensMediaUrl(m.img))}" class="rounded-2" style="width: 50px; height: 50px; object-fit: cover;" alt="${escapeMulensHtml(m.title)}">
             <div class="overflow-hidden">
-              <div class="fw-bold extra-small text-truncate">${m.title}</div>
-              <div class="text-muted extra-small" style="font-size: 0.7rem;">${m.date}</div>
+              <div class="fw-bold extra-small text-truncate">${escapeMulensHtml(m.title)}</div>
+              <div class="text-muted extra-small" style="font-size: 0.7rem;">${escapeMulensHtml(m.date)}</div>
             </div>
           </div>
         </div>
@@ -5165,7 +5249,7 @@ if (registerForm) {
     if (avatar) avatar.src = currentUser.avatar;
     if (name) name.innerText = currentUser.name;
     if (role) role.innerText = currentUser.role || 'Student Photographer';
-    if (dept) dept.innerHTML = `<i class="bi bi-mortarboard me-1"></i> ${currentUser.dept || "Media Arts '27"}`;
+    if (dept) dept.innerHTML = `<i class="bi bi-mortarboard me-1"></i> ${escapeMulensHtml(currentUser.dept || "Media Arts '27")}`;
     if (email) email.innerText = currentUser.email;
 
     const fn = document.getElementById('prof-field-fullname');
@@ -5226,33 +5310,33 @@ if (registerForm) {
             <div class="col-6 col-md-4">
               <div class="memory-card memory-card-trigger fav-photo-card shadow-sm position-relative rounded-3 overflow-hidden ${isAlbum ? 'album-card-stacked' : ''}"
                    style="height: 180px; cursor: pointer;"
-                   data-id="${mem.id}"
-                   data-title="${mem.title.replace(/"/g, '&quot;')}"
-                   data-img="${safeImg}"
-                   data-album="${albumJson}"
-                   data-author="${authorName.replace(/"/g, '&quot;')}"
-                   data-author-role="${authorRole.replace(/"/g, '&quot;')}"
-                   data-author-avatar="${authorAvatar}"
-                   data-location="${(mem.location || 'Campus').replace(/"/g, '&quot;')}"
-                   data-date="${mem.date || 'Recent'}"
-                   data-tag="${mem.badgeLabel || mem.category || 'Gallery'}"
-                   data-desc="${(mem.description || mem.title).replace(/"/g, '&quot;')}">
-                <img src="${safeImg}" alt="${mem.title.replace(/"/g, '&quot;')}" class="fav-photo-img" loading="lazy">
+                   data-id="${escapeMulensHtml(mem.id)}"
+                   data-title="${escapeMulensHtml(mem.title)}"
+                   data-img="${escapeMulensHtml(safeImg)}"
+                   data-album="${escapeMulensHtml(albumJson)}"
+                   data-author="${escapeMulensHtml(authorName)}"
+                   data-author-role="${escapeMulensHtml(authorRole)}"
+                   data-author-avatar="${escapeMulensHtml(authorAvatar)}"
+                   data-location="${escapeMulensHtml((mem.location || 'Campus'))}"
+                   data-date="${escapeMulensHtml(mem.date || 'Recent')}"
+                   data-tag="${escapeMulensHtml(mem.badgeLabel || mem.category || 'Gallery')}"
+                   data-desc="${escapeMulensHtml((mem.description || mem.title))}">
+                <img src="${escapeMulensHtml(safeMulensMediaUrl(safeImg))}" alt="${escapeMulensHtml(mem.title)}" class="fav-photo-img" loading="lazy">
                 <div class="fav-photo-overlay d-flex flex-column justify-content-between p-2">
                   <div class="d-flex justify-content-between align-items-center gap-1">
                     <div class="d-flex align-items-center gap-1 overflow-hidden">
                       ${getStatusBadgeHtml(mem.status)}
                     </div>
                     ${canDel ? `
-                    <button class="btn btn-danger btn-xs px-2 py-1 rounded-pill delete-memory-trigger shadow-sm" data-id="${mem.id}" title="Delete Memory Album">
+                    <button class="btn btn-danger btn-xs px-2 py-1 rounded-pill delete-memory-trigger shadow-sm" data-id="${escapeMulensHtml(mem.id)}" title="Delete Memory Album">
                       <i class="bi bi-trash-fill"></i>
                     </button>
                     ` : ''}
                   </div>
                   <div class="text-white extra-small mt-2">
-                    <div class="fw-bold text-truncate">${mem.title}</div>
+                    <div class="fw-bold text-truncate">${escapeMulensHtml(mem.title)}</div>
                     <div class="opacity-75 d-flex justify-content-between align-items-center mt-1">
-                      <span><i class="bi bi-geo-alt me-1"></i>${mem.location || 'Campus'}</span>
+                      <span><i class="bi bi-geo-alt me-1"></i>${escapeMulensHtml(mem.location || 'Campus')}</span>
                       ${isAlbum ? `<span class="badge bg-warning text-dark extra-small">${albumImgs.length} Photos</span>` : ''}
                     </div>
                   </div>
@@ -5278,17 +5362,17 @@ if (registerForm) {
         favGrid.innerHTML = userFavs.map(fav => `
           <div class="col-6 col-md-4">
             <div class="fav-photo-card shadow-sm position-relative rounded-3 overflow-hidden" style="height: 180px;">
-              <img src="${fav.img}" alt="${fav.title}" class="fav-photo-img" loading="lazy">
+              <img src="${escapeMulensHtml(safeMulensMediaUrl(fav.img))}" alt="${escapeMulensHtml(fav.title)}" class="fav-photo-img" loading="lazy">
               <div class="fav-photo-overlay d-flex flex-column justify-content-between p-2">
                 <div class="d-flex justify-content-between align-items-center">
-                  <span class="badge bg-primary-subtle text-primary extra-small">${fav.tag || 'Gallery'}</span>
-                  <button class="btn btn-danger btn-xs rounded-circle remove-prof-fav shadow-sm" data-id="${fav.id}" title="Remove Favorite">
+                  <span class="badge bg-primary-subtle text-primary extra-small">${escapeMulensHtml(fav.tag || 'Gallery')}</span>
+                  <button class="btn btn-danger btn-xs rounded-circle remove-prof-fav shadow-sm" data-id="${escapeMulensHtml(fav.id)}" title="Remove Favorite">
                     <i class="bi bi-trash-fill"></i>
                   </button>
                 </div>
                 <div class="text-white extra-small mt-2">
-                  <div class="fw-bold text-truncate">${fav.title}</div>
-                  <div class="opacity-75">${fav.author}</div>
+                  <div class="fw-bold text-truncate">${escapeMulensHtml(fav.title)}</div>
+                  <div class="opacity-75">${escapeMulensHtml(fav.author)}</div>
                 </div>
               </div>
             </div>
@@ -5376,7 +5460,7 @@ if (registerForm) {
     });
   }
 
- 
+
   // Standalone Login Form — Supabase Auth
   const standaloneLoginForm = document.getElementById('standalone-login-form');
 
@@ -5736,7 +5820,7 @@ if (registerForm) {
       const src = typeof item === 'string' ? item : item.url;
       return `
         <div class="position-relative group rounded-3 overflow-hidden border shadow-sm bg-dark" style="height: 90px;">
-          <img src="${src}" class="w-100 h-100 object-fit-cover" alt="Preview ${index + 1}">
+          <img src="${escapeMulensHtml(safeMulensMediaUrl(src))}" class="w-100 h-100 object-fit-cover" alt="Preview ${index + 1}">
           <span class="position-absolute top-0 start-0 bg-dark text-white extra-small px-2 py-1 rounded-bottom-end opacity-85">#${index + 1}</span>
           <button type="button" class="btn btn-danger btn-sm p-0 position-absolute top-0 end-0 m-1 rounded-circle remove-album-thumb-btn" data-index="${index}" style="width: 22px; height: 22px; line-height: 1;" title="Remove photo">
             <i class="bi bi-x"></i>
@@ -6116,11 +6200,11 @@ if (registerForm) {
         potwPreviewEl.innerHTML = `<div class="d-flex align-items-center justify-content-center h-100 text-muted">No Photo of the Week configured.</div>`;
       } else {
         potwPreviewEl.innerHTML = `
-          <img src="${normalizeImgUrl(activePotw.imageUrl)}" class="w-100 h-100 object-fit-cover position-absolute inset-0" alt="${activePotw.title}" style="height: 220px;">
+          <img src="${escapeMulensHtml(safeMulensMediaUrl(normalizeImgUrl(activePotw.imageUrl)))}" class="w-100 h-100 object-fit-cover position-absolute inset-0" alt="${escapeMulensHtml(activePotw.title)}" style="height: 220px;">
           <div class="position-absolute bottom-0 start-0 end-0 p-3 bg-dark bg-opacity-75 text-white">
-            <span class="badge bg-warning text-dark mb-1">${activePotw.badgeLabel || 'POTW'}</span>
-            <h6 class="fw-bold text-truncate mb-0">${activePotw.title}</h6>
-            <div class="extra-small text-white-50">By ${activePotw.author ? activePotw.author.name : 'Photographer'}</div>
+            <span class="badge bg-warning text-dark mb-1">${escapeMulensHtml(activePotw.badgeLabel || 'POTW')}</span>
+            <h6 class="fw-bold text-truncate mb-0">${escapeMulensHtml(activePotw.title)}</h6>
+            <div class="extra-small text-white-50">By ${escapeMulensHtml(activePotw.author ? activePotw.author.name : 'Photographer')}</div>
           </div>
         `;
       }
@@ -6150,7 +6234,7 @@ if (registerForm) {
     const potwSelect = document.getElementById('admin-potw-select-memory');
     if (potwSelect) {
       potwSelect.innerHTML = `<option value="">-- Choose a photo/album from live gallery --</option>` +
-        allMemories.map(m => `<option value="${m.id}">${m.title} (${m.badgeLabel || m.category}) - By ${m.author ? m.author.name : 'Unknown'}</option>`).join('');
+        allMemories.map(m => `<option value="${escapeMulensHtml(m.id)}">${escapeMulensHtml(m.title)} (${escapeMulensHtml(m.badgeLabel || m.category)}) - By ${escapeMulensHtml(m.author ? m.author.name : 'Unknown')}</option>`).join('');
     }
 
     // Populate Photos Count badge
@@ -6196,7 +6280,7 @@ if (registerForm) {
               <div class="card bg-body-tertiary border shadow-sm rounded-3 overflow-hidden h-100">
                 <div class="row g-0 h-100">
                   <div class="col-sm-5 position-relative bg-black d-flex align-items-center justify-content-center" style="min-height: 200px;">
-                    <img src="${safeImg}" alt="${mem.title.replace(/"/g, '&quot;')}" class="w-100 h-100 object-fit-cover position-absolute top-0 start-0">
+                    <img src="${escapeMulensHtml(safeMulensMediaUrl(safeImg))}" alt="${escapeMulensHtml(mem.title)}" class="w-100 h-100 object-fit-cover position-absolute top-0 start-0">
                     <span class="badge bg-warning text-dark border border-warning-subtle position-absolute top-0 start-0 m-2 shadow-sm extra-small fw-bold">
                       <i class="bi bi-clock-history me-1"></i>🟡 Pending Review
                     </span>
@@ -6205,31 +6289,31 @@ if (registerForm) {
                   <div class="col-sm-7 p-3 d-flex flex-column justify-content-between">
                     <div>
                       <div class="d-flex align-items-center justify-content-between gap-1 mb-2">
-                        <span class="badge bg-primary-subtle text-primary extra-small">${mem.badgeLabel || mem.category || 'Memory'}</span>
-                        <span class="text-muted extra-small"><i class="bi bi-calendar3 me-1"></i>${uploadDateStr}</span>
+                        <span class="badge bg-primary-subtle text-primary extra-small">${escapeMulensHtml(mem.badgeLabel || mem.category || 'Memory')}</span>
+                        <span class="text-muted extra-small"><i class="bi bi-calendar3 me-1"></i>${escapeMulensHtml(uploadDateStr)}</span>
                       </div>
-                      <h6 class="fw-bold font-heading text-truncate mb-2" title="${mem.title.replace(/"/g, '&quot;')}">${mem.title}</h6>
-                      <p class="text-muted extra-small line-clamp-2 mb-3">${mem.description || 'Submitted media album pending moderation.'}</p>
-                      
+                      <h6 class="fw-bold font-heading text-truncate mb-2" title="${escapeMulensHtml(mem.title)}">${escapeMulensHtml(mem.title)}</h6>
+                      <p class="text-muted extra-small line-clamp-2 mb-3">${escapeMulensHtml(mem.description || 'Submitted media album pending moderation.')}</p>
+
                       <!-- Uploader details -->
                       <div class="d-flex align-items-center gap-2 p-2 bg-body rounded-3 border mb-3">
-                        <img src="${authorAvatar}" class="rounded-circle" style="width: 32px; height: 32px; object-fit: cover;" alt="${authorName}">
+                        <img src="${escapeMulensHtml(safeMulensMediaUrl(authorAvatar))}" class="rounded-circle" style="width: 32px; height: 32px; object-fit: cover;" alt="${escapeMulensHtml(authorName)}">
                         <div class="overflow-hidden">
-                          <div class="fw-bold extra-small text-truncate">${authorName}</div>
-                          <div class="text-muted extra-small text-truncate">${authorRole}</div>
+                          <div class="fw-bold extra-small text-truncate">${escapeMulensHtml(authorName)}</div>
+                          <div class="text-muted extra-small text-truncate">${escapeMulensHtml(authorRole)}</div>
                         </div>
                       </div>
                     </div>
 
                     <!-- Action buttons -->
                     <div class="d-flex align-items-center gap-1 pt-2 border-top">
-                      <button type="button" class="btn btn-outline-info btn-xs rounded-pill flex-fill view-pending-preview-btn" data-id="${mem.id}" title="Preview Fullscreen">
+                      <button type="button" class="btn btn-outline-info btn-xs rounded-pill flex-fill view-pending-preview-btn" data-id="${escapeMulensHtml(mem.id)}" title="Preview Fullscreen">
                         <i class="bi bi-eye-fill me-1"></i> Preview
                       </button>
-                      <button type="button" class="btn btn-success btn-xs rounded-pill flex-fill approve-pending-btn" data-id="${mem.id}" title="Approve & Publish">
+                      <button type="button" class="btn btn-success btn-xs rounded-pill flex-fill approve-pending-btn" data-id="${escapeMulensHtml(mem.id)}" title="Approve & Publish">
                         <i class="bi bi-check-circle-fill me-1"></i> Approve
                       </button>
-                      <button type="button" class="btn btn-outline-danger btn-xs rounded-pill flex-fill reject-pending-btn" data-id="${mem.id}" title="Reject Submission">
+                      <button type="button" class="btn btn-outline-danger btn-xs rounded-pill flex-fill reject-pending-btn" data-id="${escapeMulensHtml(mem.id)}" title="Reject Submission">
                         <i class="bi bi-x-circle-fill me-1"></i> Reject
                       </button>
                     </div>
@@ -6293,22 +6377,22 @@ if (registerForm) {
           return `
             <tr>
               <td>
-                <img src="${safeImg}" alt="${mem.title.replace(/"/g, '&quot;')}" class="rounded border" style="width: 50px; height: 50px; object-fit: cover;">
+                <img src="${escapeMulensHtml(safeMulensMediaUrl(safeImg))}" alt="${escapeMulensHtml(mem.title)}" class="rounded border" style="width: 50px; height: 50px; object-fit: cover;">
               </td>
               <td>
-                <div class="fw-bold text-truncate" style="max-width: 220px;">${mem.title}</div>
+                <div class="fw-bold text-truncate" style="max-width: 220px;">${escapeMulensHtml(mem.title)}</div>
                 <div class="d-flex align-items-center gap-1">
-                  <span class="badge bg-primary-subtle text-primary extra-small">${mem.badgeLabel || mem.category}</span>
+                  <span class="badge bg-primary-subtle text-primary extra-small">${escapeMulensHtml(mem.badgeLabel || mem.category)}</span>
                   ${statusBadge}
                 </div>
               </td>
               <td>
-                <div class="fw-semibold text-truncate" style="max-width: 140px;">${mem.author ? mem.author.name : 'Contributor'}</div>
-                <div class="text-muted extra-small">${mem.author ? (mem.author.role || 'Member') : ''}</div>
+                <div class="fw-semibold text-truncate" style="max-width: 140px;">${escapeMulensHtml(mem.author ? mem.author.name : 'Contributor')}</div>
+                <div class="text-muted extra-small">${escapeMulensHtml(mem.author ? (mem.author.role || 'Member') : '')}</div>
               </td>
               <td>
-                <div><i class="bi bi-geo-alt me-1 text-danger"></i>${mem.location || 'Campus'}</div>
-                <div class="text-muted extra-small">${mem.date || 'Recent'}</div>
+                <div><i class="bi bi-geo-alt me-1 text-danger"></i>${escapeMulensHtml(mem.location || 'Campus')}</div>
+                <div class="text-muted extra-small">${escapeMulensHtml(mem.date || 'Recent')}</div>
               </td>
               <td>
                 ${isAlbum ? `<span class="badge bg-warning text-dark"><i class="bi bi-images me-1"></i>Album (${albumCount})</span>` : `<span class="badge bg-secondary"><i class="bi bi-image me-1"></i>Single</span>`}
@@ -6316,20 +6400,20 @@ if (registerForm) {
               <td class="text-end">
                 <div class="btn-group btn-group-sm">
                   ${st === 'pending' ? `
-                  <button type="button" class="btn btn-success btn-xs approve-admin-memory-btn" data-id="${mem.id}" title="Approve & Publish">
+                  <button type="button" class="btn btn-success btn-xs approve-admin-memory-btn" data-id="${escapeMulensHtml(mem.id)}" title="Approve & Publish">
                     <i class="bi bi-check-circle-fill"></i> Approve
                   </button>
                   ` : ''}
-                  <button type="button" class="btn btn-outline-info btn-xs view-admin-memory-btn" data-id="${mem.id}" title="View Fullscreen Album">
+                  <button type="button" class="btn btn-outline-info btn-xs view-admin-memory-btn" data-id="${escapeMulensHtml(mem.id)}" title="View Fullscreen Album">
                     <i class="bi bi-eye-fill"></i> View
                   </button>
-                  <button type="button" class="btn btn-outline-warning btn-xs set-potw-admin-btn" data-id="${mem.id}" title="Set as Photo of the Week">
+                  <button type="button" class="btn btn-outline-warning btn-xs set-potw-admin-btn" data-id="${escapeMulensHtml(mem.id)}" title="Set as Photo of the Week">
                     <i class="bi bi-award-fill"></i> POTW
                   </button>
-                  <button type="button" class="btn btn-outline-primary btn-xs edit-admin-memory-btn" data-id="${mem.id}" title="Edit Memory Details">
+                  <button type="button" class="btn btn-outline-primary btn-xs edit-admin-memory-btn" data-id="${escapeMulensHtml(mem.id)}" title="Edit Memory Details">
                     <i class="bi bi-pencil"></i>
                   </button>
-                  <button type="button" class="btn btn-outline-danger btn-xs delete-admin-memory-btn" data-id="${mem.id}" title="Delete Memory">
+                  <button type="button" class="btn btn-outline-danger btn-xs delete-admin-memory-btn" data-id="${escapeMulensHtml(mem.id)}" title="Delete Memory">
                     <i class="bi bi-trash-fill"></i>
                   </button>
                 </div>
@@ -6460,7 +6544,7 @@ if (registerForm) {
     renderAdminVoicesManager();
 
     // Background refresh Campus Voices from authoritative global storage
-    fetchAllCampusVoices().then(freshData => {
+    fetchVoicesForCurrentUser().then(freshData => {
       if (freshData && Array.isArray(freshData.voices)) {
         window.__VOICES_GLOBAL = {
           voices: freshData.voices,

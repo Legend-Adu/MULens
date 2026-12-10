@@ -191,93 +191,31 @@ export async function manageEventOnServer({ action = 'get', event = null, eventI
 /**
  * Fetch Campus Voices (public approved voices only).
  */
+
 export async function fetchCampusVoices() {
-  try {
-    // 1. Try public storage JSON directly (fastest, CDN cached)
-    const directUrl = `${SUPABASE_URL}/storage/v1/object/public/${BUCKET_NAME}/site-config/campus-voices.json?t=${Date.now()}`;
-    try {
-      const res = await fetch(directUrl);
-      if (res.ok) {
-        const config = await res.json();
-        if (config && Array.isArray(config.voices)) {
-          const approved = config.voices.filter(v => v.status === 'approved');
-          return {
-            voices: approved,
-            featuredVoiceId: config.featuredVoiceId || null
-          };
-        }
-      }
-    } catch (e) {
-      // Fallback to API route
-    }
-
-    // 2. Try serverless API endpoint
-    try {
-      const apiRes = await fetch('/api/manage-voices?public=true');
-      if (apiRes.ok) {
-        const data = await apiRes.json();
-        if (data && Array.isArray(data.voices)) {
-          return {
-            voices: data.voices,
-            featuredVoiceId: data.featuredVoiceId || null
-          };
-        }
-      }
-    } catch (apiErr) {
-      // API fallback failed
-    }
-
-    return { voices: [], featuredVoiceId: null };
-  } catch (err) {
-    console.warn('[Campus Voices Fetch Error]:', err);
-    return { voices: [], featuredVoiceId: null };
-  }
+  return fetchAllCampusVoices(false);
 }
 
-/**
- * Fetch ALL Campus Voices from global storage (for Admin Space: includes pending, approved, and rejected).
- */
-export async function fetchAllCampusVoices() {
+export async function fetchAllCampusVoices(admin = false) {
   try {
-    // 1. Try public storage JSON directly (authoritative source of truth)
-    const directUrl = `${SUPABASE_URL}/storage/v1/object/public/${BUCKET_NAME}/site-config/campus-voices.json?t=${Date.now()}`;
-    try {
-      const res = await fetch(directUrl);
-      if (res.ok) {
-        const config = await res.json();
-        if (config && Array.isArray(config.voices)) {
-          return {
-            voices: config.voices,
-            featuredVoiceId: config.featuredVoiceId || null,
-            updatedAt: config.updatedAt || null
-          };
-        }
+    const res = await fetch(
+      '/api/manage-voices?public=' + (admin ? 'false' : 'true'),
+      {
+        headers: admin ? await sessionHeaders() : {},
+        cache: 'no-store'
       }
-    } catch (e) {
-      // Fallback to API route
+    );
+
+    if (!res.ok) {
+      throw new Error('Voices request failed: ' + res.status);
     }
 
-    // 2. Try serverless API endpoint
-    try {
-      const apiRes = await fetch('/api/manage-voices');
-      if (apiRes.ok) {
-        const data = await apiRes.json();
-        if (data && Array.isArray(data.voices)) {
-          return {
-            voices: data.voices,
-            featuredVoiceId: data.featuredVoiceId || null,
-            updatedAt: data.updatedAt || null
-          };
-        }
-      }
-    } catch (apiErr) {
-      // API fallback failed
-    }
+    const data = await res.json();
 
-    return { voices: [], featuredVoiceId: null };
-  } catch (err) {
-    console.warn('[Campus Voices Fetch All Error]:', err);
-    return { voices: [], featuredVoiceId: null };
+    return Array.isArray(data.voices) ? data : null;
+  } catch (error) {
+    console.warn('[Voices API]', error);
+    return null;
   }
 }
 
@@ -450,8 +388,10 @@ export async function updateMemoryStatusInSupabase(memId, status, approvedBy = n
 /**
  * Delete a memory via Netlify Server Function (/api/admin-action)
  */
-export async function deleteMemoryFromSupabase(memId, adminSecretKey = null) {
-  if (!memId) return false;
+
+export async function deleteMemoryFromSupabase(memId, admin = false) {
+  if (!memId) return { ok: false, status: 400 };
+
   try {
     const res = await fetch('/api/admin-action', {
       method: 'POST',
@@ -460,22 +400,21 @@ export async function deleteMemoryFromSupabase(memId, adminSecretKey = null) {
         ...(await sessionHeaders())
       },
       body: JSON.stringify({
-        action: 'delete',
+        action: admin ? 'delete' : 'delete_owned',
         memId: String(memId)
       })
     });
 
-    if (!res.ok) {
-      const errJson = await res.json().catch(() => ({}));
-      console.warn('[Server Admin Delete Warning]:', errJson.error || res.statusText);
-      return false;
-    }
+    const json = await res.json().catch(() => ({}));
 
-    const json = await res.json();
-    return json.success || false;
-  } catch (err) {
-    console.error('[Server Admin Delete Exception]:', err);
-    return false;
+    return {
+      ok: res.ok && json.success === true,
+      status: res.status,
+      cleanupPending: json.cleanupPending === true
+    };
+  } catch (error) {
+    console.error('[Memory Delete]', error);
+    return { ok: false, status: 0 };
   }
 }
 
