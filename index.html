@@ -22,6 +22,7 @@
   <!-- Custom Stylesheet -->
   <link rel="stylesheet" href="/src/css/style.css">
   <link rel="stylesheet" href="/src/css/admin-workspace.css">
+  <link rel="stylesheet" href="/src/css/homepage.css">
 </head>
 <body>
 
@@ -52,7 +53,7 @@
         <button class="theme-toggle-btn me-1" id="theme-toggle-mobile" aria-label="Toggle dark mode">
           <i class="bi bi-moon-stars-fill"></i>
         </button>
-        <button class="navbar-toggler text-white border-0" type="button" data-bs-toggle="offcanvas" data-bs-target="#offcanvasNavbar" aria-controls="offcanvasNavbar" aria-label="Toggle navigation">
+        <button class="navbar-toggler text-white border-0" type="button" data-bs-toggle="offcanvas" data-bs-target="#offcanvasNavbar" aria-controls="offcanvasNavbar" aria-expanded="false" aria-label="Toggle navigation">
           <i class="bi bi-list fs-1 text-white"></i>
         </button>
       </div>
@@ -94,13 +95,13 @@
     </div>
     <div class="offcanvas-body">
       <ul class="navbar-nav justify-content-end flex-grow-1 pe-3 mb-4">
-        <li class="nav-item"><a class="nav-link text-dark" href="#hero" data-bs-dismiss="offcanvas">Home</a></li>
-        <li class="nav-item"><a class="nav-link text-dark" href="#featured-memories" data-bs-dismiss="offcanvas">Gallery</a></li>
-        <li class="nav-item"><a class="nav-link text-dark" href="#photo-of-the-week" data-bs-dismiss="offcanvas">Spotlight</a></li>
-        <li class="nav-item"><a class="nav-link text-dark" href="#upcoming-events" data-bs-dismiss="offcanvas">Events</a></li>
-        <li class="nav-item"><a class="nav-link text-warning fw-bold d-none" id="mobile-admin-link" href="#admin" data-bs-dismiss="offcanvas"><i class="bi bi-shield-lock-fill me-1"></i>Admin Panel</a></li>
+        <li class="nav-item"><a class="nav-link text-dark" href="#hero">Home</a></li>
+        <li class="nav-item"><a class="nav-link text-dark" href="#featured-memories">Gallery</a></li>
+        <li class="nav-item"><a class="nav-link text-dark" href="#photo-of-the-week">Spotlight</a></li>
+        <li class="nav-item"><a class="nav-link text-dark" href="#upcoming-events">Events</a></li>
+        <li class="nav-item"><a class="nav-link text-warning fw-bold d-none" id="mobile-admin-link" href="#admin"><i class="bi bi-shield-lock-fill me-1"></i>Admin Panel</a></li>
       </ul>
-      <a href="#featured-memories" class="btn btn-gradient w-100 mb-3" data-bs-dismiss="offcanvas">
+      <a href="#featured-memories" class="btn btn-gradient w-100 mb-3">
         <i class="bi bi-camera"></i> View Campus Memories
       </a>
       <div id="mobile-auth-container" class="pt-3 border-top">
@@ -113,120 +114,68 @@
        HOME PAGE VIEW (#page-home)
        ========================================== -->
   <div id="page-home" class="page-view">
-    <!-- Full-Bleed Immersive Hero Section with Ambient Photography Slider -->
-    <section id="hero" class="hero-section text-center">
-      <!-- High-Res Photography Background Crossfade Slider -->
-      <div class="hero-bg-slider">
-        <div class="hero-bg-slide active" style="background-image: url('https://i.imgur.com/Ic8TgWx.jpeg');"></div>
-        <div class="hero-bg-slide" style="background-image: url('https://images.unsplash.com/photo-1541339907198-e08756dedf3f?q=80&w=1920&auto=format&fit=crop');"></div>
-        <div class="hero-bg-slide" style="background-image: url('https://images.unsplash.com/photo-1523240795612-9a054b0db644?q=80&w=1920&auto=format&fit=crop');"></div>
-        <div class="hero-bg-slide" style="background-image: url('https://images.unsplash.com/photo-1519671482749-fd09be7ccebf?q=80&w=1920&auto=format&fit=crop');"></div>
+    <section id="hero" class="archive-hero" aria-labelledby="hero-title">
+      <div class="archive-hero-media" aria-hidden="true">
+        <img class="archive-hero-image is-current" src="https://i.imgur.com/My2mGop.jpeg" alt="" fetchpriority="high" decoding="async">
       </div>
-      <!-- Dramatic Vignette Gradient Overlay -->
-      <div class="hero-overlay"></div>
-
-      <div class="container hero-content position-relative" data-aos="fade-up">
-        <div class="hero-badge">
-          <i class="bi bi-stars"></i> MU Media Archive
-        </div>
-        <h1 class="hero-title">Where Moments Become <span class="text-gradient">Memories</span></h1>
-        <p class="hero-subtitle">
-          Discover, share, and preserve the vibrant moments that define university life through the eyes of student photographers and storytellers.
-        </p>
-
-        <!-- Minimalist Floating Semi-Transparent Search Bar -->
-        <div class="hero-floating-searchbar text-start mb-4 mx-auto" data-aos="zoom-in" data-aos-delay="200">
-          <form class="d-flex flex-column flex-md-row align-items-center gap-2 p-2">
-            <div class="search-field-wrapper flex-grow-1 w-100 d-flex align-items-center gap-2 px-3 py-2">
-              <i class="bi bi-search text-cyan fs-5"></i>
-              <input type="text" id="hero-search-input" class="hero-search-input w-100" placeholder="Search memories, locations, or photographers..." aria-label="Search campus memories">
-            </div>
-            
-            <div class="search-divider d-none d-md-block"></div>
-
-            <div class="search-field-wrapper d-flex align-items-center gap-2 px-3 py-2 w-100 w-md-auto">
-              <i class="bi bi-funnel-fill text-cyan"></i>
-              <select id="search-event" class="hero-search-select" aria-label="Select Category">
-                <option value="">All Categories</option>
-                <option value="graduation">Graduation</option>
-                <option value="sports">Sports</option>
-                <option value="university_events">University events</option>
-                <option value="rain">Monsoon</option>
-              </select>
-            </div>
-
-            <button type="submit" id="hero-search-btn" class="btn btn-gradient px-4 py-2 text-nowrap w-100 w-md-auto">
-              <i class="bi bi-arrow-right-short fs-4"></i> Search
-            </button>
-          </form>
-
-          <!-- Quick Category Tags Floating Pills -->
-          <div class="hero-quick-tags d-flex align-items-center justify-content-center gap-2 flex-wrap pt-2 pb-1 px-3 border-top border-white-10">
-            <span class="text-white-50 extra-small font-heading me-1"><i class="bi bi-fire text-warning me-1"></i>Trending:</span>
-            <button type="button" class="quick-tag-btn" data-tag="graduation">#Graduation2026</button>
-            <button type="button" class="quick-tag-btn" data-tag="sports">#VarsityChampionship</button>
-            <button type="button" class="quick-tag-btn" data-tag="university_events">#UniversityEvents</button>
-            <button type="button" class="quick-tag-btn" data-tag="rain">#MonsoonRain</button>
+      <div class="archive-hero-inner archive-home-width">
+        <div class="archive-hero-copy">
+          <p class="hero-badge">Metropolitan University Media Archive</p>
+          <h1 class="hero-title" id="hero-title">Where Moments Become <em class="archive-hero-highlight">Memories</em></h1>
+          <p class="hero-subtitle">Explore and preserve university life through the eyes of student photographers and storytellers.</p>
+          <div class="archive-hero-actions">
+            <a href="#featured-memories" class="btn archive-hero-primary">Explore Gallery <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+            <button type="button" class="btn archive-hero-secondary submit-memories-btn-trigger" id="hero-submit-memories-btn"><i class="bi bi-camera" aria-hidden="true"></i> Submit a Memory</button>
           </div>
         </div>
-
-        <!-- Hero Action Links -->
-        <div class="d-flex align-items-center justify-content-center gap-3 flex-wrap">
-          <a href="#featured-memories" class="btn btn-gradient">
-            <i class="bi bi-grid-3x3-gap-fill me-1"></i> Explore Gallery
-          </a>
-          <button type="button" class="btn btn-glass submit-memories-btn-trigger" id="hero-submit-memories-btn">
-            <i class="bi bi-cloud-upload-fill me-1"></i> Submit Memories
-          </button>
-        </div>
+        <button type="button" class="archive-slideshow-toggle" hidden>
+          <i class="bi bi-pause-fill" aria-hidden="true"></i><span>Pause slideshow</span>
+        </button>
       </div>
     </section>
 
-    <!-- Featured Statistics Section -->
-    <section class="stats-section">
-      <div class="container max-w-7xl">
-        <div class="row g-4">
-          <div class="col-6 col-md-3" data-aos="fade-up" data-aos-delay="100">
-            <div class="glass-panel stat-card glass-panel-hover">
-              <div class="stat-icon-box">
-                <i class="bi bi-camera"></i>
-              </div>
-              <div class="stat-number" id="stat-count-photos" data-suffix="">0</div>
-              <div class="stat-label">Photos Archived</div>
-            </div>
-          </div>
-
-          <div class="col-6 col-md-3" data-aos="fade-up" data-aos-delay="200">
-            <div class="glass-panel stat-card glass-panel-hover">
-              <div class="stat-icon-box">
-                <i class="bi bi-archive"></i>
-              </div>
-              <div class="stat-number" id="stat-count-memories" data-suffix="">0</div>
-              <div class="stat-label">Memories Archived</div>
-            </div>
-          </div>
-
-          <div class="col-6 col-md-3" data-aos="fade-up" data-aos-delay="300">
-            <div class="glass-panel stat-card glass-panel-hover">
-              <div class="stat-icon-box">
-                <i class="bi bi-calendar3"></i>
-              </div>
-              <div class="stat-number" id="stat-count-events" data-suffix="">0</div>
-              <div class="stat-label">Upcoming Events</div>
-            </div>
-          </div>
-
-          <div class="col-6 col-md-3" data-aos="fade-up" data-aos-delay="400">
-            <div class="glass-panel stat-card glass-panel-hover">
-              <div class="stat-icon-box">
-                <i class="bi bi-chat-quote"></i>
-              </div>
-              <div class="stat-number" id="stat-count-voices" data-suffix="">0</div>
-              <div class="stat-label">Campus Voices</div>
-            </div>
-          </div>
-        </div>
+    <section class="archive-home-width archive-tools" aria-label="Search and archive statistics">
+      <div class="archive-search">
+        <form class="archive-search-form" role="search" aria-label="Campus memories">
+          <label class="archive-search-query" for="hero-search-input">
+            <i class="bi bi-search" aria-hidden="true"></i>
+            <span class="visually-hidden">Search campus memories</span>
+            <input type="search" id="hero-search-input" placeholder="Search memories, places or names…">
+          </label>
+          <label class="archive-search-category" for="search-event">
+            <span class="visually-hidden">Select category</span>
+            <select id="search-event">
+              <option value="">All Categories</option>
+            </select>
+            <i class="bi bi-chevron-down" aria-hidden="true"></i>
+          </label>
+          <button type="submit" id="hero-search-btn" class="btn archive-search-submit">Search <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
+        </form>
+        <div class="hero-quick-tags"></div>
       </div>
+
+      <dl class="archive-stats" aria-label="Public archive statistics">
+        <div class="archive-stat">
+          <i class="bi bi-camera" aria-hidden="true"></i>
+          <dt>Photos Archived</dt>
+          <dd id="stat-count-photos">Loading…</dd>
+        </div>
+        <div class="archive-stat">
+          <i class="bi bi-archive" aria-hidden="true"></i>
+          <dt>Memories Archived</dt>
+          <dd id="stat-count-memories">Loading…</dd>
+        </div>
+        <div class="archive-stat">
+          <i class="bi bi-calendar3" aria-hidden="true"></i>
+          <dt>Upcoming Events</dt>
+          <dd id="stat-count-events">Loading…</dd>
+        </div>
+        <div class="archive-stat">
+          <i class="bi bi-chat-quote" aria-hidden="true"></i>
+          <dt>Campus Voices</dt>
+          <dd id="stat-count-voices">Loading…</dd>
+        </div>
+      </dl>
     </section>
 
     <!-- Featured Memories Section (Pinterest / Unsplash Dynamic Masonry Layout) -->
