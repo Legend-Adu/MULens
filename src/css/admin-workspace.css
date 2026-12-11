@@ -67,13 +67,23 @@ body:has(> #page-admin:not(.d-none)) > :is(.navbar-custom, #scroll-progress, #ba
   border: 0;
 }
 #page-admin .admin-sidebar-brand { display: flex; align-items: center; gap: 12px; flex: none; padding: 24px 21px 22px; border-bottom: 1px solid #ffffff1c; }
-#page-admin .admin-brand-icon { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 9px; background: var(--admin-blue); color: #fff; font-size: 19px; }
-#page-admin #admin-brand-name { font-size: 18px; font-weight: 800; line-height: 1.15; letter-spacing: -.035em; }
+#page-admin .admin-brand-icon { width: 38px; height: 38px; flex: none; box-shadow: none; font-size: 19px; }
+#page-admin #admin-brand-name { font-family: var(--font-heading); font-size: 18px; line-height: 1.15; letter-spacing: -.02em; }
+#page-admin .admin-sidebar-brand .brand-m { color: #60a5fa; }
+#page-admin .admin-sidebar-brand .brand-u { color: #f87171; }
+#page-admin .admin-sidebar-brand .brand-lens { color: #f8fafc; }
 #page-admin .admin-brand-subtitle { color: #a9bacf; font-size: 11px; margin-top: 4px; }
-#page-admin .admin-sidebar-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 13px 13px 15px; }
-#page-admin .admin-nav { display: grid; gap: 3px; }
-#page-admin .admin-nav-label { color: #9eb1cd; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .10em; margin: 19px 10px 5px; }
-#page-admin .admin-nav-label:first-child { margin-top: 10px; }
+#page-admin .admin-sidebar-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 13px 12px;
+  scrollbar-color: #536987 var(--admin-navy);
+  scrollbar-width: thin;
+}
+#page-admin .admin-nav { display: grid; gap: 2px; }
+#page-admin .admin-nav-label { color: #9eb1cd; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .10em; margin: 15px 10px 4px; }
+#page-admin .admin-nav-label:first-child { margin-top: 8px; }
 #page-admin .admin-nav .nav-link,
 #page-admin .admin-sidebar-footer a {
   display: flex; align-items: center; gap: 11px; min-height: 41px;
@@ -116,6 +126,8 @@ body:has(> #page-admin:not(.d-none)) > :is(.navbar-custom, #scroll-progress, #ba
 #page-admin .admin-account-name { max-width: 145px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 750; }
 #page-admin .admin-account-chevron { color: var(--admin-muted); font-size: 10px; }
 #page-admin .dropdown-menu { --bs-dropdown-bg: var(--admin-surface); --bs-dropdown-border-color: var(--admin-line); box-shadow: var(--admin-shadow); min-width: 164px; }
+#page-admin .admin-account-role { padding: 6px var(--bs-dropdown-item-padding-x); color: var(--admin-muted); font-size: 12px; font-weight: 700; }
+#page-admin .admin-account-role i { margin-inline-end: 5px; color: var(--admin-green); }
 #page-admin .dropdown-item { font-size: 13px; padding-block: 8px; }
 #page-admin .dropdown-item i { margin-right: 6px; }
 #page-admin .admin-content { max-width: 1540px; margin-inline: auto; padding: 32px clamp(18px, 3vw, 42px) 46px; min-width: 0; }
@@ -159,6 +171,8 @@ body:has(> #page-admin:not(.d-none)) > :is(.navbar-custom, #scroll-progress, #ba
 #page-admin .admin-overview-panel-header p { font-size: 12px; margin-top: 4px; }
 #page-admin .admin-queue-link { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 11px; padding: 6px 9px; }
 #page-admin .admin-overview-empty { color: var(--admin-muted); margin: 0; padding: 30px 10px; text-align: center; font-size: 13px; }
+#page-admin .admin-queue-complete-icon { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: var(--admin-green); background: var(--admin-green-bg); font-size: 16px; }
+#page-admin .admin-overview-empty .admin-queue-complete-icon { margin-inline-end: 7px; vertical-align: middle; }
 #page-admin .admin-queue-list { list-style: none; padding: 0; margin: 0; }
 #page-admin .admin-queue-row { display: flex; align-items: center; gap: 11px; padding: 12px 0; }
 #page-admin .admin-queue-row + .admin-queue-row { border-top: 1px solid var(--admin-line); }
@@ -212,6 +226,9 @@ body:has(> #page-admin:not(.d-none)) > :is(#adminEditMemoryModal, #adminEventMod
 }
 body:has(> #page-admin:not(.d-none)) > #deleteConfirmModal { z-index: 1080; }
 
+@media (min-width: 992px) {
+  #page-admin .admin-nav .nav-link { min-height: 38px; }
+}
 @media (max-width: 1199.98px) {
   #page-admin .admin-shell { grid-template-columns: 228px minmax(0, 1fr); }
   #page-admin .admin-metrics { gap: 10px; }

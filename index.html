@@ -1371,9 +1371,9 @@
     <div class="admin-shell">
       <aside class="admin-sidebar offcanvas-lg offcanvas-start" id="adminNavigation" tabindex="-1" aria-labelledby="admin-brand-name">
         <div class="admin-sidebar-brand">
-          <span class="admin-brand-icon"><i class="bi bi-camera2" aria-hidden="true"></i></span>
+          <span class="brand-icon-wrapper admin-brand-icon" aria-hidden="true"><i class="bi bi-camera2"></i></span>
           <div>
-            <div id="admin-brand-name">MULens</div>
+            <div id="admin-brand-name"><span class="brand-m">M</span><span class="brand-u">U</span><span class="brand-lens">Lens</span></div>
             <div class="admin-brand-subtitle">Admin workspace</div>
           </div>
           <button class="btn-close btn-close-white d-lg-none ms-auto" type="button" data-bs-dismiss="offcanvas" data-bs-target="#adminNavigation" aria-label="Close admin navigation"></button>
@@ -1443,6 +1443,7 @@
                 <i class="bi bi-chevron-down admin-account-chevron" aria-hidden="true"></i>
               </button>
               <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="admin-account-menu">
+                <li class="admin-account-role" id="admin-account-role" hidden><i class="bi bi-shield-check" aria-hidden="true"></i> Administrator</li>
                 <li><button class="dropdown-item" type="button" id="admin-account-profile"><i class="bi bi-person-circle" aria-hidden="true"></i> My Profile</button></li>
                 <li><hr class="dropdown-divider"></li>
                 <li><button class="dropdown-item text-danger" type="button" id="admin-account-logout"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Sign out</button></li>

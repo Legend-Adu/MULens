@@ -52,10 +52,11 @@ export function bindAdminWorkspace({ openProfile, signOut }) {
   });
 }
 
-export function renderAdminAccount(name = '', avatar = '') {
+export function renderAdminAccount(name = '', avatar = '', isVerifiedAdmin = false) {
   const button = document.getElementById('admin-account-menu');
   const image = document.getElementById('admin-account-avatar');
   document.getElementById('admin-account-name').textContent = name;
+  document.getElementById('admin-account-role').hidden = !isVerifiedAdmin;
   button.setAttribute('aria-label', name ? 'Admin account for ' + name : 'Admin account');
   if (avatar && image.getAttribute('src') !== avatar) {
     image.hidden = false;
@@ -83,7 +84,7 @@ export function renderAdminQueue(memories, mediaUrl) {
   if (!memories.length) {
     const message = document.createElement('p');
     message.className = 'admin-overview-empty';
-    message.textContent = 'No submissions in the current review queue.';
+    message.innerHTML = '<i class="bi bi-check-circle admin-queue-complete-icon" aria-hidden="true"></i> No submissions in the current review queue.';
     queue.replaceChildren(message);
     return;
   }

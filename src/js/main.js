@@ -1137,7 +1137,11 @@ function escapeMulensHtml(value) {
   function renderAuthState() {
     const currentUser = getCurrentUser();
     const isUserAdmin = isAdminUser(currentUser);
-    renderAdminAccount(isUserAdmin ? currentUser.name : '', isUserAdmin ? safeMulensMediaUrl(currentUser.avatar) : '');
+    renderAdminAccount(
+      isUserAdmin ? currentUser.name : '',
+      isUserAdmin ? safeMulensMediaUrl(currentUser.avatar) : '',
+      isUserAdmin
+    );
 
     const navAdminLink = document.getElementById('nav-admin-link');
     const mobileAdminLink = document.getElementById('mobile-admin-link');
@@ -6196,8 +6200,8 @@ if (registerForm) {
         pendingContainer.innerHTML = `
           <div class="col-12 text-center py-5">
             <div class="p-4 bg-body-tertiary rounded-4 border border-dashed text-center max-w-md mx-auto">
-              <i class="bi bi-shield-check text-success display-4 mb-2"></i>
-              <h6 class="fw-bold text-body mb-1">Queue Clear & Up To Date</h6>
+              <i class="bi bi-check-circle admin-queue-complete-icon mb-2" aria-hidden="true"></i>
+              <h6 class="fw-bold text-body mb-1">Queue clear</h6>
               <p class="text-muted extra-small mb-0">There are currently no pending media submissions awaiting moderation review.</p>
             </div>
           </div>
