@@ -53,7 +53,7 @@ export async function initSupabase() {
 /**
  * Fetch all approved public memories from Supabase Database
  */
-export async function fetchMemoriesFromSupabase() {
+export async function fetchMemoriesFromSupabase(onAvailable) {
   try {
     const { data, error } = await supabase
       .from('memories')
@@ -70,6 +70,7 @@ export async function fetchMemoriesFromSupabase() {
 
     const mapped = data.map(row => mapRowToMemory(row));
     cachedCloudMemories = mapped;
+    onAvailable?.();
     return mapped;
   } catch (err) {
     console.error('[Supabase Fetch Exception]:', err);
@@ -131,7 +132,7 @@ export async function clearPOTWOnServer() {
 /**
  * Fetch global Campus Events list from Supabase Storage JSON file or server API
  */
-export async function fetchEventsFromSupabase() {
+export async function fetchEventsFromSupabase(onAvailable) {
   try {
     // 1. Try public storage URL first (fastest, CDN cached)
     if (supabase && supabase.storage) {
@@ -144,6 +145,7 @@ export async function fetchEventsFromSupabase() {
             if (text) {
               const events = JSON.parse(text);
               if (Array.isArray(events)) {
+                onAvailable?.();
                 return events;
               }
             }
@@ -160,6 +162,7 @@ export async function fetchEventsFromSupabase() {
       if (apiRes.ok) {
         const data = await apiRes.json();
         if (data && Array.isArray(data.events)) {
+          onAvailable?.();
           return data.events;
         }
       }

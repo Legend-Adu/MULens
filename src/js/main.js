@@ -5,6 +5,7 @@
 
 import * as MULensData from '../data.ts';
 import { imageStoreDB } from './idb.js';
+import { bindAdminWorkspace, renderAdminAccount, renderAdminMetric, renderAdminQueue } from './admin-workspace.js';
 
 import {
   registerWithEmail,
@@ -109,12 +110,21 @@ if (typeof window !== 'undefined') {
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
+  let adminMemoriesAvailable = false;
+  let adminEventsAvailable = false;
+  let adminVoicesState = 'loading';
+
+  async function refreshMemoryList() {
+    adminMemoriesAvailable = false;
+    await fetchMemoriesFromSupabase(() => { adminMemoriesAvailable = true; });
+  }
+
   // Initialize IndexedDB storage engine for media files & custom memories
   await imageStoreDB.init();
 
   // Initialize Supabase Cloud Storage & Database connection
   await initSupabase();
-  await fetchMemoriesFromSupabase();
+  await refreshMemoryList();
   try {
     const potw = await fetchPOTWFromSupabase();
     window.__POTW_GLOBAL = potw || null;
@@ -122,7 +132,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     window.__POTW_GLOBAL = null;
   }
   try {
-    const events = await fetchEventsFromSupabase();
+    const events = await fetchEventsFromSupabase(() => { adminEventsAvailable = true; });
     window.__EVENTS_GLOBAL = Array.isArray(events) ? events : [];
   } catch (e) {
     window.__EVENTS_GLOBAL = [];
@@ -631,7 +641,7 @@ const canDeleteMemory = (mem) => {
 
     showToast('🟢 Submission approved and published globally to Supabase!', 'success');
 
-    await fetchMemoriesFromSupabase();
+    await refreshMemoryList();
     await imageStoreDB.reloadMemoryCache();
     renderDynamicDataFromDataTS();
     renderAdminSpaceView();
@@ -665,7 +675,7 @@ const canDeleteMemory = (mem) => {
 
     showToast('🔴 Submission rejected.', 'danger');
 
-    await fetchMemoriesFromSupabase();
+    await refreshMemoryList();
     await imageStoreDB.reloadMemoryCache();
     renderDynamicDataFromDataTS();
     renderAdminSpaceView();
@@ -682,7 +692,10 @@ const canDeleteMemory = (mem) => {
       (!isAdminUser(activeUser) || previousUser.id !== activeUser?.id)) {
     window.__VOICES_GLOBAL = { voices: [], featuredVoiceId: null };
 
+    adminVoicesState = 'loading';
     document.getElementById('admin-voices-table-body')?.replaceChildren();
+    renderAdminMetric('voices', null, adminVoicesState);
+    document.getElementById('admin-overview-queue')?.replaceChildren();
 
     fetchCampusVoices().then(data => {
       if (!isAdminUser(getCurrentUser()) && data) {
@@ -987,6 +1000,7 @@ const canDeleteMemory = (mem) => {
   // Dark Mode Toggle (Desktop & Mobile)
   const themeToggleBtn = document.getElementById('theme-toggle');
   const themeToggleMobileBtn = document.getElementById('theme-toggle-mobile');
+  const adminThemeToggle = document.getElementById('admin-theme-toggle');
   const htmlElement = document.documentElement;
   const savedTheme = localStorage.getItem('campuslens-theme') || 'light';
   htmlElement.setAttribute('data-bs-theme', savedTheme);
@@ -1004,8 +1018,11 @@ const canDeleteMemory = (mem) => {
   if (themeToggleBtn) themeToggleBtn.addEventListener('click', toggleTheme);
   if (themeToggleMobileBtn) themeToggleMobileBtn.addEventListener('click', toggleTheme);
 
+  adminThemeToggle?.addEventListener('click', toggleTheme);
+
   function updateThemeIcon(theme) {
-    const toggleBtns = document.querySelectorAll('#theme-toggle, #theme-toggle-mobile');
+    adminThemeToggle?.setAttribute('aria-pressed', String(theme === 'dark'));
+    const toggleBtns = document.querySelectorAll('#theme-toggle, #theme-toggle-mobile, #admin-theme-toggle');
     toggleBtns.forEach(btn => {
       const icon = btn.querySelector('i');
       if (icon) {
@@ -1120,6 +1137,7 @@ function escapeMulensHtml(value) {
   function renderAuthState() {
     const currentUser = getCurrentUser();
     const isUserAdmin = isAdminUser(currentUser);
+    renderAdminAccount(isUserAdmin ? currentUser.name : '', isUserAdmin ? safeMulensMediaUrl(currentUser.avatar) : '');
 
     const navAdminLink = document.getElementById('nav-admin-link');
     const mobileAdminLink = document.getElementById('mobile-admin-link');
@@ -2886,11 +2904,12 @@ if (registerForm) {
       else upcomingCount++;
     });
 
-    if (countBadge) countBadge.innerText = `${totalCount} Events`;
-    if (filterAllCount) filterAllCount.innerText = totalCount;
-    if (filterUpcomingCount) filterUpcomingCount.innerText = upcomingCount;
-    if (filterTodayCount) filterTodayCount.innerText = todayCount;
-    if (filterPastCount) filterPastCount.innerText = pastCount;
+    if (countBadge) countBadge.innerText = adminEventsAvailable ? totalCount : '—';
+    renderAdminMetric('events', adminEventsAvailable ? totalCount : null);
+    if (filterAllCount) filterAllCount.innerText = adminEventsAvailable ? totalCount : '—';
+    if (filterUpcomingCount) filterUpcomingCount.innerText = adminEventsAvailable ? upcomingCount : '—';
+    if (filterTodayCount) filterTodayCount.innerText = adminEventsAvailable ? todayCount : '—';
+    if (filterPastCount) filterPastCount.innerText = adminEventsAvailable ? pastCount : '—';
 
     let displayList = eventsList.filter(evt => {
       const st = getEventDynamicStatus(evt);
@@ -2911,8 +2930,8 @@ if (registerForm) {
         <tr>
           <td colspan="7" class="text-center py-5 text-muted">
             <i class="bi bi-calendar-x display-6 d-block mb-2 text-secondary opacity-50"></i>
-            <span class="fw-semibold">No campus events found</span>
-            <p class="extra-small mb-0 text-muted">Click "+ Add New Event" above to create your first event.</p>
+            <span class="fw-semibold">${adminEventsAvailable ? 'No campus events found' : 'Campus events are unavailable'}</span>
+            <p class="extra-small mb-0 text-muted">${adminEventsAvailable ? 'No events match the current view.' : 'Reload the page to try again.'}</p>
           </td>
         </tr>
       `;
@@ -2961,13 +2980,13 @@ if (registerForm) {
           </td>
           <td class="text-end">
             <div class="btn-group btn-group-sm">
-              <button type="button" class="btn btn-outline-info btn-xs preview-admin-event-btn" data-id="${escapeMulensHtml(evt.id)}" title="Preview Event Modal">
+              <button type="button" class="btn btn-outline-info btn-xs preview-admin-event-btn" data-id="${escapeMulensHtml(evt.id)}" title="Preview Event Modal" aria-label="Preview Event Modal">
                 <i class="bi bi-eye-fill"></i>
               </button>
-              <button type="button" class="btn btn-outline-primary btn-xs edit-admin-event-btn" data-id="${escapeMulensHtml(evt.id)}" title="Edit Event Details">
+              <button type="button" class="btn btn-outline-primary btn-xs edit-admin-event-btn" data-id="${escapeMulensHtml(evt.id)}" title="Edit Event Details" aria-label="Edit Event Details">
                 <i class="bi bi-pencil-fill"></i>
               </button>
-              <button type="button" class="btn btn-outline-danger btn-xs delete-admin-event-btn" data-id="${escapeMulensHtml(evt.id)}" title="Delete Event">
+              <button type="button" class="btn btn-outline-danger btn-xs delete-admin-event-btn" data-id="${escapeMulensHtml(evt.id)}" title="Delete Event" aria-label="Delete Event">
                 <i class="bi bi-trash-fill"></i>
               </button>
             </div>
@@ -3038,6 +3057,7 @@ if (registerForm) {
             return;
           }
 
+          adminEventsAvailable = Array.isArray(resp.body.events);
           window.__EVENTS_GLOBAL = resp.body.events || [];
           renderUpcomingEvents();
           renderAllEventsModal();
@@ -3176,6 +3196,7 @@ if (registerForm) {
             return;
           }
 
+          adminEventsAvailable = Array.isArray(resp.body.events);
           window.__EVENTS_GLOBAL = resp.body.events || [];
           renderUpcomingEvents();
           renderAllEventsModal();
@@ -3282,6 +3303,7 @@ if (registerForm) {
           return;
         }
 
+        adminEventsAvailable = Array.isArray(resp.body.events);
         window.__EVENTS_GLOBAL = resp.body.events || [];
 
         const modalEl = document.getElementById('adminEventModal');
@@ -3601,8 +3623,10 @@ if (registerForm) {
     const emptyState = document.getElementById('admin-voices-empty-state');
     if (!tableBody) return;
 
-    const allVoices = getAllCampusVoices();
-    const featuredId = getFeaturedVoiceId();
+    const ready = adminVoicesState === 'available';
+    const allVoices = ready ? getAllCampusVoices() : [];
+    const featuredId = ready ? getFeaturedVoiceId() : null;
+    document.getElementById('admin-voices-source-notice')?.classList.toggle('d-none', adminVoicesState !== 'unavailable');
 
     const pendingCount = allVoices.filter(v => v.status === 'pending').length;
     const approvedCount = allVoices.filter(v => v.status === 'approved').length;
@@ -3614,11 +3638,12 @@ if (registerForm) {
     const filterApprovedCount = document.getElementById('admin-voices-filter-approved-count');
     const filterRejectedCount = document.getElementById('admin-voices-filter-rejected-count');
 
-    if (countBadge) countBadge.innerText = pendingCount > 0 ? `${pendingCount} Pending` : allVoices.length;
-    if (filterAllCount) filterAllCount.innerText = allVoices.length;
-    if (filterPendingCount) filterPendingCount.innerText = pendingCount;
-    if (filterApprovedCount) filterApprovedCount.innerText = approvedCount;
-    if (filterRejectedCount) filterRejectedCount.innerText = rejectedCount;
+    renderAdminMetric('voices', ready ? pendingCount : null, adminVoicesState);
+    if (countBadge) countBadge.innerText = ready ? pendingCount : '—';
+    if (filterAllCount) filterAllCount.innerText = ready ? allVoices.length : '—';
+    if (filterPendingCount) filterPendingCount.innerText = ready ? pendingCount : '—';
+    if (filterApprovedCount) filterApprovedCount.innerText = ready ? approvedCount : '—';
+    if (filterRejectedCount) filterRejectedCount.innerText = ready ? rejectedCount : '—';
 
     let filtered = allVoices;
     if (adminVoicesFilter && adminVoicesFilter !== 'all') {
@@ -3635,7 +3660,7 @@ if (registerForm) {
 
     if (filtered.length === 0) {
       tableBody.innerHTML = '';
-      if (emptyState) emptyState.classList.remove('d-none');
+      if (emptyState) emptyState.classList.toggle('d-none', !ready);
       return;
     }
 
@@ -3684,7 +3709,7 @@ if (registerForm) {
           </td>
           <td class="text-end">
             <div class="btn-group btn-group-sm">
-              <button type="button" class="btn btn-outline-info btn-xs admin-voice-view-btn" data-id="${escapeMulensHtml(v.id)}" title="View Details">
+              <button type="button" class="btn btn-outline-info btn-xs admin-voice-view-btn" data-id="${escapeMulensHtml(v.id)}" title="View Details" aria-label="View Details">
                 <i class="bi bi-eye-fill"></i>
               </button>
               ${v.status !== 'approved' ? `
@@ -3702,7 +3727,7 @@ if (registerForm) {
                   <i class="bi bi-star-fill"></i> ${isFeatured ? 'Featured' : 'Feature'}
                 </button>
               ` : ''}
-              <button type="button" class="btn btn-outline-danger btn-xs admin-voice-delete-btn" data-id="${escapeMulensHtml(v.id)}" title="Delete Voice">
+              <button type="button" class="btn btn-outline-danger btn-xs admin-voice-delete-btn" data-id="${escapeMulensHtml(v.id)}" title="Delete Voice" aria-label="Delete Voice">
                 <i class="bi bi-trash-fill"></i>
               </button>
             </div>
@@ -3849,6 +3874,7 @@ if (registerForm) {
     }
 
     if (isAdminUser(getCurrentUser()) && resp.body && Array.isArray(resp.body.voices)) {
+      adminVoicesState = 'available';
       window.__VOICES_GLOBAL = {
         voices: resp.body.voices,
         featuredVoiceId: resp.body.featuredVoiceId || null
@@ -3966,6 +3992,7 @@ if (registerForm) {
             try {
               const freshVoices = await fetchVoicesForCurrentUser();
               if (freshVoices && Array.isArray(freshVoices.voices)) {
+                if (isAdminUser(getCurrentUser())) adminVoicesState = 'available';
                 window.__VOICES_GLOBAL = {
                   voices: freshVoices.voices,
                   featuredVoiceId: freshVoices.featuredVoiceId || null
@@ -4079,10 +4106,16 @@ if (registerForm) {
     const refreshBtn = document.getElementById('admin-refresh-voices-btn');
     if (refreshBtn) {
       refreshBtn.onclick = async () => {
+        if (!isAdminUser(getCurrentUser())) return;
+        const admin = getCurrentUser();
+        adminVoicesState = 'loading';
+        renderAdminVoicesManager();
         showToast('Refreshing Campus Voices from server...', 'info');
         try {
           const freshData = await fetchVoicesForCurrentUser();
+          if (getCurrentUser() !== admin) return;
           if (freshData && Array.isArray(freshData.voices)) {
+            adminVoicesState = 'available';
             window.__VOICES_GLOBAL = {
               voices: freshData.voices,
               featuredVoiceId: freshData.featuredVoiceId || null
@@ -4100,11 +4133,15 @@ if (registerForm) {
           action: 'get_admin',
         });
 
+        if (getCurrentUser() !== admin) return;
         if (!handleVoiceActionResponse(resp, 'Failed to fetch admin voices')) {
+          adminVoicesState = 'unavailable';
+          renderAdminVoicesManager();
           return;
         }
 
-        if (isAdminUser(getCurrentUser()) && resp.body && Array.isArray(resp.body.voices)) {
+        adminVoicesState = Array.isArray(resp.body.voices) ? 'available' : 'unavailable';
+        if (adminVoicesState === 'available') {
           window.__VOICES_GLOBAL = {
             voices: resp.body.voices,
             featuredVoiceId: resp.body.featuredVoiceId || null
@@ -5984,7 +6021,7 @@ if (registerForm) {
       await imageStoreDB.saveMemory(newMemory);
 
       // Refresh cloud memories cache
-      await fetchMemoriesFromSupabase();
+      await refreshMemoryList();
 
       // Sync with Logged-in User Albums if user is signed in
       if (currentUser) {
@@ -6139,10 +6176,14 @@ if (registerForm) {
 
     // Populate Photos Count badge
     const totalCountSpan = document.getElementById('admin-total-photos-count');
-    if (totalCountSpan) totalCountSpan.innerText = allMemories.length;
+    if (totalCountSpan) totalCountSpan.innerText = adminMemoriesAvailable ? allMemories.length : '—';
+    document.getElementById('admin-photos-source-notice')?.classList.toggle('d-none', adminMemoriesAvailable);
+    renderAdminMetric('memories', adminMemoriesAvailable ? allMemories.length : null);
 
     // 3. Populate Pending Submissions Moderation Queue
     const pendingMemories = allMemories.filter(m => m.status === 'pending');
+    renderAdminMetric('pending', pendingMemories.length);
+    renderAdminQueue(pendingMemories, url => safeMulensMediaUrl(normalizeImgUrl(url)));
 
     const pendingBadge = document.getElementById('admin-pending-count-badge');
     const pendingHeaderBadge = document.getElementById('admin-pending-header-count');
@@ -6310,10 +6351,10 @@ if (registerForm) {
                   <button type="button" class="btn btn-outline-warning btn-xs set-potw-admin-btn" data-id="${escapeMulensHtml(mem.id)}" title="Set as Photo of the Week">
                     <i class="bi bi-award-fill"></i> POTW
                   </button>
-                  <button type="button" class="btn btn-outline-primary btn-xs edit-admin-memory-btn" data-id="${escapeMulensHtml(mem.id)}" title="Edit Memory Details">
+                  <button type="button" class="btn btn-outline-primary btn-xs edit-admin-memory-btn" data-id="${escapeMulensHtml(mem.id)}" title="Edit Memory Details" aria-label="Edit Memory Details">
                     <i class="bi bi-pencil"></i>
                   </button>
-                  <button type="button" class="btn btn-outline-danger btn-xs delete-admin-memory-btn" data-id="${escapeMulensHtml(mem.id)}" title="Delete Memory">
+                  <button type="button" class="btn btn-outline-danger btn-xs delete-admin-memory-btn" data-id="${escapeMulensHtml(mem.id)}" title="Delete Memory" aria-label="Delete Memory">
                     <i class="bi bi-trash-fill"></i>
                   </button>
                 </div>
@@ -6440,20 +6481,25 @@ if (registerForm) {
     // Render Campus Voices in Admin Space
     renderAdminVoicesManager();
 
-    // Background refresh Campus Voices from authoritative global storage
+    // Keep dashboard counts tied to the authorized moderation response.
+    if (!isAdminUser(getCurrentUser())) return;
+    const admin = getCurrentUser();
     fetchVoicesForCurrentUser().then(freshData => {
+      if (getCurrentUser() !== admin) return;
+      adminVoicesState = freshData ? 'available' : 'unavailable';
       if (freshData && Array.isArray(freshData.voices)) {
         window.__VOICES_GLOBAL = {
           voices: freshData.voices,
           featuredVoiceId: freshData.featuredVoiceId || null
         };
-        renderAdminVoicesManager();
         renderCampusVoices();
       }
-    }).catch(() => {});
+      renderAdminVoicesManager();
+    });
   }
 
   function bindAdminEventListeners() {
+    bindAdminWorkspace({ openProfile: () => openProfileTab('overview'), signOut: handleSecureLogout });
     // Campus Events Admin Listeners
     bindAdminEventsListeners();
 
@@ -6825,7 +6871,7 @@ if (registerForm) {
 
           if (result.success) {
             showToast(`🟢 ${result.message}`, 'success');
-            await fetchMemoriesFromSupabase();
+            await refreshMemoryList();
             renderDynamicDataFromDataTS();
             renderAdminSpaceView();
             renderProfileView();
