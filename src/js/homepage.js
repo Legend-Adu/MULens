@@ -1,6 +1,7 @@
 export function bindHomepageSlideshow(hero, urls) {
   const media = hero.querySelector('.archive-hero-media');
   const toggle = hero.querySelector('.archive-slideshow-toggle');
+  const tooltip = toggle.querySelector('.archive-slideshow-tooltip');
   let current = media.querySelector('img');
   if (urls.length < 2) return;
   if (current.getAttribute('src') !== urls[0]) current.src = urls[0];
@@ -65,8 +66,10 @@ export function bindHomepageSlideshow(hero, urls) {
   }
 
   function updateControl() {
+    const label = playing ? 'Pause slideshow' : 'Resume slideshow';
     toggle.querySelector('i').className = playing ? 'bi bi-pause-fill' : 'bi bi-play-fill';
-    toggle.querySelector('span').textContent = playing ? 'Pause slideshow' : 'Resume slideshow';
+    toggle.setAttribute('aria-label', label);
+    tooltip.textContent = label;
   }
 
   toggle.hidden = false;
@@ -75,6 +78,15 @@ export function bindHomepageSlideshow(hero, urls) {
     playing = !playing;
     updateControl();
     schedule();
+  });
+
+  for (const eventName of ['pointerenter', 'focus']) {
+    toggle.addEventListener(eventName, () => toggle.removeAttribute('data-tooltip-dismissed'));
+  }
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && toggle.matches(':hover, :focus-visible')) {
+      toggle.setAttribute('data-tooltip-dismissed', '');
+    }
   });
 
   motion.addEventListener('change', () => {
