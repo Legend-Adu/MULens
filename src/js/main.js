@@ -741,6 +741,7 @@ const canDeleteMemory = (mem) => {
   const setUserFavorites = (userId, favs) => {
     localStorage.setItem(`campuslens_favorites_${userId}`, JSON.stringify(favs));
     renderProfileTabs();
+    if (getCurrentUser()?.id === userId) syncGalleryControls();
   };
 
   const getUserAlbums = (userId) => {
@@ -937,7 +938,7 @@ const canDeleteMemory = (mem) => {
   // --------------------------------------------------------------------------
   function initScrollReveal() {
     const revealElements = document.querySelectorAll(
-      '#page-home section:not(.archive-hero, .archive-tools), #page-home .memory-card, #page-home .event-card, #page-home .testimonial-card'
+      '#page-home section:not(.archive-hero, .archive-tools, #featured-memories), #page-home .memory-card:not(.gallery-memory-card), #page-home .event-card, #page-home .testimonial-card'
     );
 
     if (!revealElements.length) return;
@@ -1146,6 +1147,7 @@ function escapeMulensHtml(value) {
   function renderAuthState() {
     const currentUser = getCurrentUser();
     const isUserAdmin = isAdminUser(currentUser);
+    syncGalleryControls();
     renderAdminAccount(
       isUserAdmin ? currentUser.name : '',
       isUserAdmin ? safeMulensMediaUrl(currentUser.avatar) : '',
@@ -2270,11 +2272,20 @@ if (registerForm) {
     if (Array.isArray(MULensData.GALLERY_CATEGORIES) && MULensData.GALLERY_CATEGORIES.length > 0) {
       const filterNav = document.querySelector('.filter-nav');
       if (filterNav) {
-        filterNav.innerHTML = MULensData.GALLERY_CATEGORIES.map((cat) => `
-          <button class="filter-btn ${cat.id === currentActiveFilter ? 'active' : ''}" data-filter="${cat.id}">
-            ${cat.iconClass ? `<i class="bi ${cat.iconClass} me-1"></i>` : ''}${cat.label}
-          </button>
-        `).join('');
+        const activeElement = document.activeElement;
+        const focusedFilter = filterNav.contains(activeElement) ? activeElement.dataset.filter : null;
+        filterNav.innerHTML = MULensData.GALLERY_CATEGORIES.map(cat => {
+          const active = cat.id === currentActiveFilter;
+          return `
+            <button type="button" class="filter-btn ${active ? 'active' : ''}" data-filter="${escapeMulensHtml(cat.id)}" aria-pressed="${active}">
+              ${cat.iconClass ? `<i class="bi ${escapeMulensHtml(cat.iconClass)} me-1" aria-hidden="true"></i>` : ''}${escapeMulensHtml(cat.label)}
+            </button>
+          `;
+        }).join('');
+        if (focusedFilter) {
+          [...filterNav.querySelectorAll('button')]
+            .find(button => button.dataset.filter === focusedFilter)?.focus({ preventScroll: true });
+        }
       }
 
       const searchSelect = document.getElementById('search-event');
@@ -2289,123 +2300,7 @@ if (registerForm) {
       }
     }
 
-    // D. Render Featured Campus Memories Masonry Grid
-    let allMemories = getAllMemoriesCombined();
-
-    // Public Gallery Filter: Only display approved memories (or default sample memories without status)
-    const publicMemories = allMemories.filter(m => !m.status || m.status === 'approved');
-
-    const masonryGrid = document.getElementById('gallery-masonry-grid');
-    if (masonryGrid) {
-      const activeFilterBtn = document.querySelector('.filter-btn.active');
-      const activeFilter = activeFilterBtn ? activeFilterBtn.getAttribute('data-filter') : 'all';
-      const searchInputVal = document.getElementById('hero-search-input')?.value.trim().toLowerCase();
-
-      let displayMemories = [];
-      if (searchInputVal) {
-        displayMemories = publicMemories.filter(m => {
-          const tagsStr = Array.isArray(m.tags) ? m.tags.join(' ') : '';
-          const haystack = `${m.title} ${m.category} ${m.badgeLabel} ${tagsStr} ${m.location} ${m.description} ${m.author?.name || ''}`.toLowerCase();
-          return haystack.includes(searchInputVal);
-        });
-      } else if (activeFilter && activeFilter !== 'all') {
-        const filterNorm = activeFilter.toLowerCase().replace(/_/g, ' ').replace(/\s+department$/i, '').trim();
-        displayMemories = publicMemories.filter(m => {
-          const catNorm = (m.category || '').toLowerCase().replace(/_/g, ' ').replace(/\s+department$/i, '').trim();
-          const badgeNorm = (m.badgeLabel || '').toLowerCase().replace(/_/g, ' ').replace(/\s+department$/i, '').trim();
-          const tagsNorm = Array.isArray(m.tags) ? m.tags.map(t => t.toLowerCase().replace(/_/g, ' ').replace(/\s+department$/i, '').trim()) : [];
-
-          return catNorm === filterNorm || 
-                 (catNorm.length > 0 && filterNorm.includes(catNorm)) ||
-                 (filterNorm.length > 0 && catNorm.includes(filterNorm)) ||
-                 badgeNorm === filterNorm ||
-                 (badgeNorm.length > 0 && filterNorm.includes(badgeNorm)) ||
-                 (filterNorm.length > 0 && badgeNorm.includes(filterNorm)) ||
-                 tagsNorm.includes(filterNorm);
-        });
-      } else {
-        displayMemories = publicMemories;
-      }
-
-      if (displayMemories.length === 0) {
-        masonryGrid.innerHTML = `
-          <div class="col-12 text-center py-5 w-100">
-            <div class="p-5 glass-panel rounded-4 text-center max-w-md mx-auto my-3 border border-dashed border-secondary border-opacity-25">
-              <i class="bi bi-images display-3 text-muted opacity-50 mb-3 d-block"></i>
-              <h5 class="fw-bold text-body mb-2">No Memories Found</h5>
-              <p class="text-muted extra-small mb-0">No uploaded memories match the selected category or search filter.</p>
-            </div>
-          </div>
-        `;
-      } else {
-        masonryGrid.innerHTML = displayMemories.map((mem, index) => {
-          const safeImg = normalizeImgUrl(mem.imageUrl);
-          const albumImgs = (Array.isArray(mem.albumImages) && mem.albumImages.length > 0) ? mem.albumImages : [safeImg];
-          const isAlbum = albumImgs.length > 1;
-          const albumJson = encodeURIComponent(JSON.stringify(albumImgs));
-
-          const tagsStr = Array.isArray(mem.tags) ? mem.tags.join(' ') : '';
-          const searchHaystack = `${mem.title} ${mem.category} ${mem.badgeLabel} ${tagsStr} ${mem.location} ${mem.description}`.toLowerCase();
-
-          const aspectInlineStyle = /^\d+(?:\.\d+)?(?:\s*\/\s*\d+(?:\.\d+)?)?$/.test(String(mem.aspectRatio || "").trim()) ? `style="aspect-ratio: ${mem.aspectRatio};"` : '';
-          const aspectClass = mem.aspectRatio ? '' : (mem.aspectRatioClass || 'ratio-portrait-4-5');
-
-          return `
-          <div class="memory-item" data-category="${escapeMulensHtml(mem.category)}" data-tag="${escapeMulensHtml(mem.category)}" data-search="${escapeMulensHtml(searchHaystack)}" data-aos="fade-up" data-aos-delay="${(index % 4) * 50 + 100}">
-            <div class="memory-card memory-card-trigger ${escapeMulensHtml(aspectClass)} ${isAlbum ? 'album-card-stacked' : ''}" ${aspectInlineStyle}
-                 data-custom-uploaded="${mem.id && mem.id.startsWith('mem_custom_') ? 'true' : 'false'}"
-                 data-id="${escapeMulensHtml(mem.id)}"
-                 data-title="${escapeMulensHtml(mem.title)}"
-                 data-img="${escapeMulensHtml(safeImg)}"
-                 data-album="${escapeMulensHtml(albumJson)}"
-                 data-author="${escapeMulensHtml(mem.author.name)}"
-                 data-author-role="${escapeMulensHtml((mem.author.role || 'Contributor'))}"
-                 data-author-avatar="${escapeMulensHtml(mem.author.avatarUrl)}"
-                 data-location="${escapeMulensHtml(mem.location)}"
-                 data-date="${escapeMulensHtml(mem.date)}"
-                 data-desc="${escapeMulensHtml((mem.description || mem.title))}"
-                 data-tag="${escapeMulensHtml(mem.badgeLabel)}">
-              <img src="${escapeMulensHtml(safeMulensMediaUrl(safeImg))}" alt="${escapeMulensHtml(mem.title)}" class="memory-img" loading="lazy">
-
-              <div class="memory-hover-overlay">
-                <div class="hover-top-bar d-flex justify-content-between align-items-center">
-                  <div class="d-flex align-items-center gap-1">
-                    <span class="hover-category-badge">${mem.badgeIcon ? `<i class="bi ${escapeMulensHtml(mem.badgeIcon)} me-1"></i>` : ''}${escapeMulensHtml(mem.badgeLabel)}</span>
-                    ${isAlbum ? `<span class="badge bg-warning text-dark border-0 fw-bold shadow-sm extra-small"><i class="bi bi-images me-1"></i>ALBUM (${albumImgs.length})</span>` : ''}
-                  </div>
-                  <div class="d-flex align-items-center gap-2">
-                    ${canDeleteMemory(mem) ? `
-                    <button class="btn btn-danger btn-xs px-2 py-1 rounded-pill delete-memory-trigger shadow-sm" data-id="${escapeMulensHtml(mem.id)}" title="Delete Memory Album">
-                      <i class="bi bi-trash-fill"></i>
-                    </button>
-                    ` : ''}
-                    <button class="memory-like-btn like-btn-trigger" aria-label="Like photo">
-                      <i class="bi bi-heart"></i>
-                    </button>
-                  </div>
-                </div>
-                <div class="hover-bottom-info">
-                  <h3 class="hover-photo-title">${escapeMulensHtml(mem.title)}</h3>
-                  <div class="hover-meta-row d-flex align-items-center justify-content-between">
-                    <div class="d-flex align-items-center gap-2">
-                      <img src="${escapeMulensHtml(safeMulensMediaUrl(mem.author.avatarUrl))}" alt="${escapeMulensHtml(mem.author.name)}" class="author-avatar">
-                      <div>
-                        <div class="author-name">${escapeMulensHtml(mem.author.name)}</div>
-                        <div class="photo-location"><i class="bi bi-geo-alt-fill text-cyan me-1"></i>${escapeMulensHtml(mem.location)}</div>
-                      </div>
-                    </div>
-                    <div class="photo-likes-pill">
-                      <i class="bi bi-heart-fill text-danger me-1"></i><span class="like-count">${escapeMulensHtml(mem.likesCount || 1)}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        `;
-        }).join('');
-      }
-    }
+    renderPublicGallery();
 
     // Re-bind interactive events after grid DOM update
     renderProfileTabs();
@@ -2420,7 +2315,7 @@ if (registerForm) {
 
     // Auto-adjust aspect ratio for uploaded or dynamic images to preserve exact natural photo ratio
     setTimeout(() => {
-      document.querySelectorAll('.memory-card-trigger').forEach(card => {
+      document.querySelectorAll('.memory-card-trigger:not(.gallery-memory-card)').forEach(card => {
         const img = card.querySelector('img.memory-img');
         if (img) {
           const applyNaturalRatio = () => {
@@ -2436,6 +2331,180 @@ if (registerForm) {
         }
       });
     }, 50);
+  }
+
+  function getPublishedGalleryMemories() {
+    const deleted = new Set(JSON.parse(localStorage.getItem('campuslens_deleted_memories') || '[]').map(String));
+    if (!adminMemoriesAvailable) return [];
+    return cachedCloudMemories.filter(memory => memory?.status === 'approved' && !deleted.has(String(memory.id)));
+  }
+
+  function getGalleryAlbumImages(memory) {
+    const images = Array.isArray(memory.albumImages) ? memory.albumImages : [];
+    return images.map(src => safeMulensMediaUrl(normalizeImgUrl(src))).filter(Boolean);
+  }
+
+  function getGalleryCredit(memory) {
+    const name = typeof memory.author?.name === 'string' ? memory.author.name.trim() : '';
+    return name === 'Student Photographer' ? '' : name;
+  }
+
+  function syncGalleryControls() {
+    const user = getCurrentUser();
+    const favorites = new Set(getUserFavorites(user?.id).map(favorite => String(favorite.id)));
+    const memories = new Map(getPublishedGalleryMemories().map(memory => [String(memory.id), memory]));
+    document.querySelectorAll('#gallery-masonry-grid .gallery-memory-card').forEach(card => {
+      const favorite = card.querySelector('.gallery-favorite-btn');
+      const saved = favorites.has(card.dataset.id);
+      favorite.setAttribute('aria-pressed', String(saved));
+      favorite.querySelector('i').classList.toggle('bi-heart-fill', saved);
+      favorite.querySelector('i').classList.toggle('bi-heart', !saved);
+
+      const memory = memories.get(card.dataset.id);
+      card.querySelector('.delete-memory-trigger').hidden = !memory || !canDeleteMemory(memory);
+    });
+  }
+
+  function toggleGalleryFavorite(memory, cover) {
+    const user = getCurrentUser();
+    if (!user) {
+      const guestModal = document.getElementById('guestModal');
+      if (guestModal) window.bootstrap?.Modal.getOrCreateInstance(guestModal).show();
+      return;
+    }
+
+    const favorites = getUserFavorites(user.id);
+    const id = String(memory.id);
+    if (favorites.some(item => String(item.id) === id)) {
+      setUserFavorites(user.id, favorites.filter(item => String(item.id) !== id));
+      showToast('Removed from your Favorites.', 'info');
+      return;
+    }
+
+    setUserFavorites(user.id, [{
+      id,
+      title: memory.title,
+      img: cover,
+      author: getGalleryCredit(memory),
+      location: memory.location,
+      date: memory.date,
+      tag: memory.badgeLabel || memory.category
+    }, ...favorites]);
+    showToast('Saved to your Favorites!', 'success');
+  }
+
+  function renderPublicGallery() {
+    const grid = document.getElementById('gallery-masonry-grid');
+    const feedback = document.getElementById('gallery-feedback');
+    const activeFilter = document.querySelector('#featured-memories .filter-btn.active')?.dataset.filter || 'all';
+    const searchInputVal = document.getElementById('hero-search-input')?.value.trim().toLowerCase();
+    const publicMemories = getPublishedGalleryMemories();
+
+    let displayMemories = [];
+    if (searchInputVal) {
+      displayMemories = publicMemories.filter(m => {
+        const tagsStr = Array.isArray(m.tags) ? m.tags.join(' ') : '';
+        const haystack = `${m.title} ${m.category} ${m.badgeLabel} ${tagsStr} ${m.location} ${m.description} ${m.author?.name || ''}`.toLowerCase();
+        return haystack.includes(searchInputVal);
+      });
+    } else if (activeFilter && activeFilter !== 'all') {
+      const filterNorm = activeFilter.toLowerCase().replace(/_/g, ' ').replace(/\s+department$/i, '').trim();
+      displayMemories = publicMemories.filter(m => {
+        const catNorm = (m.category || '').toLowerCase().replace(/_/g, ' ').replace(/\s+department$/i, '').trim();
+        const badgeNorm = (m.badgeLabel || '').toLowerCase().replace(/_/g, ' ').replace(/\s+department$/i, '').trim();
+        const tagsNorm = Array.isArray(m.tags) ? m.tags.map(t => t.toLowerCase().replace(/_/g, ' ').replace(/\s+department$/i, '').trim()) : [];
+
+        return catNorm === filterNorm ||
+               (catNorm.length > 0 && filterNorm.includes(catNorm)) ||
+               (filterNorm.length > 0 && catNorm.includes(filterNorm)) ||
+               badgeNorm === filterNorm ||
+               (badgeNorm.length > 0 && filterNorm.includes(badgeNorm)) ||
+               (filterNorm.length > 0 && badgeNorm.includes(filterNorm)) ||
+               tagsNorm.includes(filterNorm);
+      });
+    } else {
+      displayMemories = publicMemories;
+    }
+
+    feedback.classList.toggle('visually-hidden', adminMemoriesAvailable);
+    feedback.textContent = adminMemoriesAvailable
+      ? `${displayMemories.length} ${displayMemories.length === 1 ? 'memory' : 'memories'} shown.`
+      : 'The campus archive is temporarily unavailable. Reload the page to try again.';
+    grid.setAttribute('aria-busy', 'false');
+
+    if (!displayMemories.length) {
+      grid.innerHTML = adminMemoriesAvailable ? `
+        <div class="gallery-empty-state">
+          <i class="bi bi-images" aria-hidden="true"></i>
+          <strong>${publicMemories.length ? 'No matching memories' : 'No published memories yet'}</strong>
+          <p>${publicMemories.length ? 'Try a different category or search term.' : 'Published campus memories will appear here.'}</p>
+        </div>
+      ` : '';
+      return;
+    }
+
+    const covers = displayMemories.map(memory => {
+      const album = getGalleryAlbumImages(memory);
+      const url = safeMulensMediaUrl(normalizeImgUrl(memory.imageUrl)) || safeMulensMediaUrl(album[0]);
+      return { url, album };
+    });
+    const html = displayMemories.map((memory, index) => {
+      const { url, album } = covers[index];
+      const title = escapeMulensHtml(memory.title);
+      const credit = getGalleryCredit(memory);
+      const category = escapeMulensHtml(memory.badgeLabel || memory.category);
+      const tags = Array.isArray(memory.tags) ? memory.tags.join(' ') : '';
+      const haystack = escapeMulensHtml(`${memory.title} ${memory.category} ${memory.badgeLabel} ${tags} ${memory.location} ${memory.description}`.toLowerCase());
+      const ratio = /^\d+(?:\.\d+)?(?:\s*\/\s*\d+(?:\.\d+)?)?$/.test(String(memory.aspectRatio || '').trim())
+        ? ` style="--gallery-ratio: ${escapeMulensHtml(memory.aspectRatio)}"`
+        : '';
+
+      return `
+        <div class="memory-item" data-category="${escapeMulensHtml(memory.category)}" data-search="${haystack}">
+          <article class="memory-card memory-card-trigger gallery-memory-card" data-id="${escapeMulensHtml(memory.id)}">
+            <button type="button" class="gallery-cover" aria-label="Open ${title}"${ratio}>
+              ${url ? `<img src="${escapeMulensHtml(url)}" alt="${title}" class="memory-img" loading="lazy" decoding="async">` : ''}
+              <span class="gallery-missing-image"${url ? ' hidden' : ''}><i class="bi bi-image" aria-hidden="true"></i> Image unavailable</span>
+            </button>
+            <div class="gallery-card-caption">
+              <div class="gallery-caption-text">
+                <p class="gallery-card-category">${category}</p>
+                <h3 class="gallery-card-title">${title}</h3>
+                ${credit ? `<p class="gallery-card-credit">${escapeMulensHtml(credit)}</p>` : ''}
+                ${album.length > 1 ? `<p class="gallery-album-count"><i class="bi bi-images" aria-hidden="true"></i>${album.length} photos</p>` : ''}
+              </div>
+              <div class="gallery-card-actions">
+                <button type="button" class="gallery-favorite-btn" aria-label="Favorite ${title}" aria-pressed="false">
+                  <i class="bi bi-heart" aria-hidden="true"></i>
+                </button>
+                <button type="button" class="delete-memory-trigger" aria-label="Delete ${title}" hidden>
+                  <i class="bi bi-trash" aria-hidden="true"></i>
+                </button>
+              </div>
+            </div>
+          </article>
+        </div>
+      `;
+    });
+    grid.innerHTML = html.join('');
+
+    grid.querySelectorAll('.gallery-memory-card').forEach((card, index) => {
+      card.querySelector('.gallery-favorite-btn').onclick = event => {
+        event.stopPropagation();
+        toggleGalleryFavorite(displayMemories[index], covers[index].url);
+      };
+      const image = card.querySelector('.memory-img');
+      if (image) {
+        const showFallback = () => {
+          image.hidden = true;
+          card.querySelector('.gallery-missing-image').hidden = false;
+        };
+        image.addEventListener('error', showFallback, { once: true });
+        if (image.complete && !image.naturalWidth) showFallback();
+      }
+    });
+
+    syncGalleryControls();
   }
 
   // --------------------------------------------------------------------------
@@ -4536,10 +4605,18 @@ if (registerForm) {
     const memoryCards = document.querySelectorAll('.memory-card-trigger');
     memoryCards.forEach(card => {
       card.onclick = (e) => {
-        if (e && e.target && (e.target.closest('.delete-memory-trigger') || e.target.closest('.like-btn-trigger'))) {
+        if (e.target.closest('.delete-memory-trigger, .like-btn-trigger, .gallery-favorite-btn')) return;
+
+        const memId = card.getAttribute('data-id') || '';
+        if (card.classList.contains('gallery-memory-card')) {
+          const memory = getPublishedGalleryMemories().find(item => String(item.id) === memId);
+          if (memory) {
+            const albumImages = getGalleryAlbumImages(memory);
+            const imageUrl = safeMulensMediaUrl(normalizeImgUrl(memory.imageUrl)) || albumImages[0];
+            openMemoryInLightbox({ ...memory, imageUrl, albumImages });
+          }
           return;
         }
-        const memId = card.getAttribute('data-id') || '';
         const title = card.getAttribute('data-title') || 'Campus Memory';
         const imgUrl = card.getAttribute('data-img') || '';
         const author = card.getAttribute('data-author') || 'Student Photographer';
@@ -4956,7 +5033,10 @@ if (registerForm) {
     } else {
       const filterBtns = document.querySelectorAll('.filter-btn');
       const memoryItems = document.querySelectorAll('.memory-item');
-      filterBtns.forEach(b => b.classList.remove('active'));
+      filterBtns.forEach(button => {
+        button.classList.remove('active');
+        button.setAttribute('aria-pressed', 'false');
+      });
 
       let foundCount = 0;
       memoryItems.forEach(item => {

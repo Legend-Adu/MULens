@@ -23,6 +23,7 @@
   <link rel="stylesheet" href="/src/css/style.css">
   <link rel="stylesheet" href="/src/css/admin-workspace.css">
   <link rel="stylesheet" href="/src/css/homepage.css">
+  <link rel="stylesheet" href="/src/css/gallery.css">
 </head>
 <body>
 
@@ -181,40 +182,36 @@
       </dl>
     </section>
 
-    <!-- Featured Memories Section (Pinterest / Unsplash Dynamic Masonry Layout) -->
-    <section id="featured-memories" class="section-padding">
-      <div class="container max-w-7xl">
-        <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3 mb-4" data-aos="fade-up">
-          <div class="section-header text-md-start mb-0">
-            <div class="section-subtitle-pill">
-              <i class="bi bi-images"></i> Campus Gallery
-            </div>
-            <h2 class="section-title">Featured Campus Memories</h2>
-            <p class="section-description mb-0">
-              Handpicked moments captured by student photojournalists highlighting the soul, energy, and traditions of our university campus.
-            </p>
+    <section id="featured-memories" aria-labelledby="gallery-title">
+      <div class="archive-home-width">
+        <div class="gallery-header">
+          <div>
+            <p class="gallery-kicker">Campus Gallery</p>
+            <h2 id="gallery-title">Featured Campus Memories</h2>
+            <p class="gallery-description">Campus life, traditions and events through the eyes of our student photographers.</p>
           </div>
-          <div class="text-nowrap text-md-end">
-            <button type="button" class="btn btn-gradient px-4 py-2 submit-memories-btn-trigger" id="gallery-upload-photo-btn">
-              <i class="bi bi-plus-circle-fill me-2"></i> Upload Photo / Memory
-            </button>
-          </div>
+          <button type="button" class="btn gallery-upload submit-memories-btn-trigger" id="gallery-upload-photo-btn">
+            <i class="bi bi-camera" aria-hidden="true"></i> Upload Photo / Memory
+          </button>
         </div>
 
-        <!-- Filter Category Nav -->
-        <div class="filter-nav mb-5" data-aos="fade-up" data-aos-delay="100">
-          <button class="filter-btn active" data-filter="all">All Memories</button>
-          <button class="filter-btn" data-filter="CSE">CSE Department</button>
-          <button class="filter-btn" data-filter="eee">EEE Department</button>
-          <button class="filter-btn" data-filter="law">Law Department</button>
-          <button class="filter-btn" data-filter="bba">BBA Department</button>
-          <button class="filter-btn" data-filter="english">English Department</button>
-          <button class="filter-btn" data-filter="university_events">University events</button>
-          <button class="filter-btn" data-filter="campus">Campus Life</button>
+        <div class="filter-nav" role="group" aria-label="Filter by category">
+          <button type="button" class="filter-btn active" aria-pressed="true" data-filter="all">All Memories</button>
+          <button type="button" class="filter-btn" aria-pressed="false" data-filter="CSE">CSE Department</button>
+          <button type="button" class="filter-btn" aria-pressed="false" data-filter="eee">EEE Department</button>
+          <button type="button" class="filter-btn" aria-pressed="false" data-filter="law">Law Department</button>
+          <button type="button" class="filter-btn" aria-pressed="false" data-filter="bba">BBA Department</button>
+          <button type="button" class="filter-btn" aria-pressed="false" data-filter="english">English Department</button>
+          <button type="button" class="filter-btn" aria-pressed="false" data-filter="university_events">University events</button>
+          <button type="button" class="filter-btn" aria-pressed="false" data-filter="campus">Campus Life</button>
         </div>
 
-        <!-- Dynamic Pinterest-Style Masonry Grid -->
-        <div class="gallery-masonry-grid" id="gallery-masonry-grid"></div>
+        <p class="gallery-feedback visually-hidden" id="gallery-feedback" role="status">Loading campus memories…</p>
+        <div class="gallery-masonry-grid" id="gallery-masonry-grid" aria-busy="true">
+          <div class="gallery-skeleton" aria-hidden="true"></div>
+          <div class="gallery-skeleton" aria-hidden="true"></div>
+          <div class="gallery-skeleton" aria-hidden="true"></div>
+        </div>
       </div>
     </section>
 
