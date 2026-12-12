@@ -117,16 +117,18 @@
   --bs-btn-hover-border-color: #e1ecfa;
 }
 
-#page-home .archive-slideshow-toggle:not([hidden]) {
+#page-home .archive-slideshow-control {
   position: relative;
+  justify-self: end;
+}
+#page-home .archive-slideshow-toggle {
   display: grid;
   place-items: center;
   width: 36px;
   height: 36px;
-  justify-self: end;
   padding: 0;
   border: 1px solid #d6e4f64a;
-  border-radius: 6px;
+  border-radius: 50%;
   color: #f5f8fc;
   background: #0b192db8;
   font-size: 1rem;
@@ -143,6 +145,7 @@
   inset-inline-end: 0;
   padding: 6px 8px;
   border-radius: 5px;
+  color: #f5f8fc;
   background: #0b192df5;
   font-size: .71rem;
   line-height: 1.4;
@@ -155,11 +158,11 @@
   inset: 100% 0 auto;
   height: 7px;
 }
-#page-home .archive-slideshow-toggle:focus-visible:not([data-tooltip-dismissed]) .archive-slideshow-tooltip {
+#page-home .archive-slideshow-control:not([data-tooltip-dismissed]) .archive-slideshow-toggle:focus-visible + .archive-slideshow-tooltip {
   visibility: visible;
 }
 @media (hover: hover) {
-  #page-home .archive-slideshow-toggle:hover:not([data-tooltip-dismissed]) .archive-slideshow-tooltip {
+  #page-home .archive-slideshow-control:hover:not([data-tooltip-dismissed]) .archive-slideshow-tooltip {
     visibility: visible;
   }
 }
@@ -346,7 +349,7 @@ body:has(> #page-home:not(.d-none)) > :is(.navbar-custom, #offcanvasNavbar) :foc
   #page-home .archive-hero .hero-badge { margin-bottom: 15px; }
   #page-home .archive-hero-actions { margin-top: 21px; }
   #page-home .archive-hero-actions .btn { gap: 7px; padding-inline: .72rem; }
-  #page-home .archive-slideshow-toggle:not([hidden]) { width: 34px; height: 34px; }
+  #page-home .archive-slideshow-toggle { width: 34px; height: 34px; }
   #page-home .archive-hero-image { object-position: 62% 50%; }
   #page-home .archive-hero::before { background: linear-gradient(108deg, #081527ed 5%, #081527c2 56%, #081527a6); }
   #page-home .archive-search-form { grid-template-columns: minmax(0, 1fr) auto; }

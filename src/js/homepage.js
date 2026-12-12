@@ -1,7 +1,8 @@
 export function bindHomepageSlideshow(hero, urls) {
   const media = hero.querySelector('.archive-hero-media');
-  const toggle = hero.querySelector('.archive-slideshow-toggle');
-  const tooltip = toggle.querySelector('.archive-slideshow-tooltip');
+  const control = hero.querySelector('.archive-slideshow-control');
+  const toggle = control.querySelector('.archive-slideshow-toggle');
+  const tooltip = control.querySelector('.archive-slideshow-tooltip');
   let current = media.querySelector('img');
   if (urls.length < 2) return;
   if (current.getAttribute('src') !== urls[0]) current.src = urls[0];
@@ -72,7 +73,7 @@ export function bindHomepageSlideshow(hero, urls) {
     tooltip.textContent = label;
   }
 
-  toggle.hidden = false;
+  control.hidden = false;
   updateControl();
   toggle.addEventListener('click', () => {
     playing = !playing;
@@ -80,12 +81,14 @@ export function bindHomepageSlideshow(hero, urls) {
     schedule();
   });
 
-  for (const eventName of ['pointerenter', 'focus']) {
-    toggle.addEventListener(eventName, () => toggle.removeAttribute('data-tooltip-dismissed'));
+  function restoreTooltip() {
+    control.removeAttribute('data-tooltip-dismissed');
   }
+  control.addEventListener('pointerenter', restoreTooltip);
+  toggle.addEventListener('focus', restoreTooltip);
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && toggle.matches(':hover, :focus-visible')) {
-      toggle.setAttribute('data-tooltip-dismissed', '');
+    if (event.key === 'Escape' && (control.matches(':hover') || toggle.matches(':focus-visible'))) {
+      control.setAttribute('data-tooltip-dismissed', '');
     }
   });
 
