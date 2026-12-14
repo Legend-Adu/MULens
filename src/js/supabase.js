@@ -99,7 +99,7 @@ export async function postMemoryComment({ memoryId, parentId = null, body }) {
     if (sessionError || !data?.session?.user) return { ok: false, error: 'Please sign in to comment.' };
     const { error } = await supabase.from('memory_comments').insert({
       memory_id: String(memoryId), parent_id: parentId || null,
-      author_id: data.session.user.id, body: String(body || '').trim()
+      body: String(body || '').trim()
     });
     if (error) return { ok: false, error: error.message };
     return { ok: true };
