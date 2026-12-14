@@ -2142,6 +2142,25 @@
                   </button>
                 </div>
               </div>
+              <section class="memory-discussion mt-4" aria-labelledby="memoryDiscussionHeading">
+                <div class="memory-discussion-heading">
+                  <div><span class="memory-discussion-eyebrow">CAMPUS CONVERSATION</span><h6 id="memoryDiscussionHeading">Comments <span id="memoryDiscussionCount" class="memory-discussion-count">0</span></h6></div>
+                  <i class="bi bi-chat-heart"></i>
+                </div>
+                <div id="memoryDiscussionList" class="memory-discussion-list" aria-live="polite">
+                  <div class="memory-discussion-empty"><i class="bi bi-chat-square-heart"></i><strong>Start the conversation</strong><span>Share a thought about this memory.</span></div>
+                </div>
+                <form id="memoryCommentForm" class="memory-comment-form d-none">
+                  <label id="memoryCommentComposerLabel" for="memoryCommentInput">Join the conversation</label>
+                  <textarea id="memoryCommentInput" maxlength="1000" rows="3" required placeholder="Share your thoughts about this memory…"></textarea>
+                  <div class="memory-comment-form-footer">
+                    <button type="button" id="memoryCancelReply" class="memory-cancel-reply d-none">Cancel reply</button>
+                    <span>Be kind. Keep it campus-friendly.</span>
+                    <button type="submit" id="memoryCommentSubmit"><i class="bi bi-send-fill me-1"></i> Post</button>
+                  </div>
+                </form>
+                <p id="memoryCommentLoginHint" class="memory-comment-login"><i class="bi bi-lock me-1"></i> <a href="#" data-bs-toggle="modal" data-bs-target="#loginModal">Sign in</a> to join the conversation.</p>
+              </section>
             </div>
           </div>
         </div>
