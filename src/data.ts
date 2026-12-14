@@ -114,11 +114,11 @@ export interface FAQItem {
 
 export const SITE_CONFIG: SiteConfig = {
   appName: 'MULens',
-  archiveBadge: 'MU Media Archive',
+  archiveBadge: 'Metropolitan University Media Archive',
   heroTitle: 'Where Moments Become',
   heroHighlight: 'Memories',
-  heroSubtitle: 'Discover, share, and preserve the vibrant moments that define university life through the eyes of student photographers and storytellers.',
-  searchPlaceholder: 'Search memories, locations, or photographers...',
+  heroSubtitle: 'Explore and preserve university life through the eyes of student photographers and storytellers.',
+  searchPlaceholder: 'Search memories, places or names…',
   trendingTags: [
     { label: '#CSE Department', tag: 'CSE' },
     { label: '#EEE Department', tag: 'eee' },

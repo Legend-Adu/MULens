@@ -16,6 +16,17 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   }
 });
 
+// Send the current session access token to server APIs, never a service key.
+export async function sessionHeaders(required = true) {
+  const { data, error } = await supabase.auth.getSession();
+  const token = data?.session?.access_token;
+  if (error || !token) {
+    if (required) throw new Error('Please sign in again.');
+    return {};
+  }
+  return { Authorization: `Bearer ${token}` };
+}
+
 // Cache for memories loaded from Supabase Cloud
 export let cachedCloudMemories = [];
 export let isSupabaseConnected = false;
@@ -42,7 +53,7 @@ export async function initSupabase() {
 /**
  * Fetch all approved public memories from Supabase Database
  */
-export async function fetchMemoriesFromSupabase() {
+export async function fetchMemoriesFromSupabase(onAvailable) {
   try {
     const { data, error } = await supabase
       .from('memories')
@@ -59,6 +70,7 @@ export async function fetchMemoriesFromSupabase() {
 
     const mapped = data.map(row => mapRowToMemory(row));
     cachedCloudMemories = mapped;
+    onAvailable?.();
     return mapped;
   } catch (err) {
     console.error('[Supabase Fetch Exception]:', err);
@@ -86,32 +98,41 @@ export async function fetchPOTWFromSupabase() {
 }
 
 /**
- * Set POTW via serverless API which uses service role key. Requires x-admin-secret header.
+ * Run a Photo of the Week action through the server API.
+ * The server verifies the Supabase Admin role and MFA (aal2).
  */
-export async function setPOTWOnServer({ memId = null, custom = null, adminSecret = '' } = {}) {
+async function postPOTWAction(payload) {
   try {
     const res = await fetch('/api/set-potw', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-admin-secret': adminSecret
+        ...(await sessionHeaders())
       },
-      body: JSON.stringify({ action: 'set', memId, custom })
+      body: JSON.stringify(payload)
     });
     const text = await res.text();
     let json = {};
     try { json = text ? JSON.parse(text) : {}; } catch (e) { json = { message: text }; }
     return { ok: res.ok, status: res.status, body: json };
   } catch (err) {
-    console.error('[Set POTW Exception]:', err);
+    console.error('[POTW Action Exception]:', err);
     return null;
   }
+}
+
+export async function setPOTWOnServer({ memId = null, custom = null } = {}) {
+  return postPOTWAction({ action: 'set', memId, custom });
+}
+
+export async function clearPOTWOnServer() {
+  return postPOTWAction({ action: 'clear' });
 }
 
 /**
  * Fetch global Campus Events list from Supabase Storage JSON file or server API
  */
-export async function fetchEventsFromSupabase() {
+export async function fetchEventsFromSupabase(onAvailable) {
   try {
     // 1. Try public storage URL first (fastest, CDN cached)
     if (supabase && supabase.storage) {
@@ -124,6 +145,7 @@ export async function fetchEventsFromSupabase() {
             if (text) {
               const events = JSON.parse(text);
               if (Array.isArray(events)) {
+                onAvailable?.();
                 return events;
               }
             }
@@ -140,6 +162,7 @@ export async function fetchEventsFromSupabase() {
       if (apiRes.ok) {
         const data = await apiRes.json();
         if (data && Array.isArray(data.events)) {
+          onAvailable?.();
           return data.events;
         }
       }
@@ -155,15 +178,15 @@ export async function fetchEventsFromSupabase() {
 }
 
 /**
- * Manage Campus Events via serverless API (create, update, delete, reset). Requires x-admin-secret header.
+ * Manage Campus Events via serverless API (create, update, delete, reset). Requires a verified Admin session with MFA.
  */
-export async function manageEventOnServer({ action = 'get', event = null, eventId = null, events = null, adminSecret = '' } = {}) {
+export async function manageEventOnServer({ action = 'get', event = null, eventId = null, events = null } = {}) {
   try {
     const res = await fetch('/api/manage-events', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-admin-secret': adminSecret
+        ...(await sessionHeaders())
       },
       body: JSON.stringify({ action, event, eventId, events })
     });
@@ -180,93 +203,31 @@ export async function manageEventOnServer({ action = 'get', event = null, eventI
 /**
  * Fetch Campus Voices (public approved voices only).
  */
+
 export async function fetchCampusVoices() {
-  try {
-    // 1. Try public storage JSON directly (fastest, CDN cached)
-    const directUrl = `${SUPABASE_URL}/storage/v1/object/public/${BUCKET_NAME}/site-config/campus-voices.json?t=${Date.now()}`;
-    try {
-      const res = await fetch(directUrl);
-      if (res.ok) {
-        const config = await res.json();
-        if (config && Array.isArray(config.voices)) {
-          const approved = config.voices.filter(v => v.status === 'approved');
-          return {
-            voices: approved,
-            featuredVoiceId: config.featuredVoiceId || null
-          };
-        }
-      }
-    } catch (e) {
-      // Fallback to API route
-    }
-
-    // 2. Try serverless API endpoint
-    try {
-      const apiRes = await fetch('/api/manage-voices?public=true');
-      if (apiRes.ok) {
-        const data = await apiRes.json();
-        if (data && Array.isArray(data.voices)) {
-          return {
-            voices: data.voices,
-            featuredVoiceId: data.featuredVoiceId || null
-          };
-        }
-      }
-    } catch (apiErr) {
-      // API fallback failed
-    }
-
-    return { voices: [], featuredVoiceId: null };
-  } catch (err) {
-    console.warn('[Campus Voices Fetch Error]:', err);
-    return { voices: [], featuredVoiceId: null };
-  }
+  return fetchAllCampusVoices(false);
 }
 
-/**
- * Fetch ALL Campus Voices from global storage (for Admin Space: includes pending, approved, and rejected).
- */
-export async function fetchAllCampusVoices() {
+export async function fetchAllCampusVoices(admin = false) {
   try {
-    // 1. Try public storage JSON directly (authoritative source of truth)
-    const directUrl = `${SUPABASE_URL}/storage/v1/object/public/${BUCKET_NAME}/site-config/campus-voices.json?t=${Date.now()}`;
-    try {
-      const res = await fetch(directUrl);
-      if (res.ok) {
-        const config = await res.json();
-        if (config && Array.isArray(config.voices)) {
-          return {
-            voices: config.voices,
-            featuredVoiceId: config.featuredVoiceId || null,
-            updatedAt: config.updatedAt || null
-          };
-        }
+    const res = await fetch(
+      '/api/manage-voices?public=' + (admin ? 'false' : 'true'),
+      {
+        headers: admin ? await sessionHeaders() : {},
+        cache: 'no-store'
       }
-    } catch (e) {
-      // Fallback to API route
+    );
+
+    if (!res.ok) {
+      throw new Error('Voices request failed: ' + res.status);
     }
 
-    // 2. Try serverless API endpoint
-    try {
-      const apiRes = await fetch('/api/manage-voices');
-      if (apiRes.ok) {
-        const data = await apiRes.json();
-        if (data && Array.isArray(data.voices)) {
-          return {
-            voices: data.voices,
-            featuredVoiceId: data.featuredVoiceId || null,
-            updatedAt: data.updatedAt || null
-          };
-        }
-      }
-    } catch (apiErr) {
-      // API fallback failed
-    }
+    const data = await res.json();
 
-    return { voices: [], featuredVoiceId: null };
-  } catch (err) {
-    console.warn('[Campus Voices Fetch All Error]:', err);
-    return { voices: [], featuredVoiceId: null };
+    return Array.isArray(data.voices) ? data : null;
+  } catch (error) {
+    console.warn('[Voices API]', error);
+    return null;
   }
 }
 
@@ -278,7 +239,7 @@ export async function submitCampusVoice(payload) {
     const res = await fetch('/api/submit-voice', {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json'
+        'Content-Type': 'application/json', ...(await sessionHeaders(false))
       },
       body: JSON.stringify(payload)
     });
@@ -293,15 +254,15 @@ export async function submitCampusVoice(payload) {
 }
 
 /**
- * Manage Campus Voices via serverless API (approve, reject, delete, feature, unfeature, get_admin). Requires x-admin-secret header.
+ * Manage Campus Voices via serverless API (approve, reject, delete, feature, unfeature, get_admin). Requires a verified Admin session with MFA.
  */
-export async function manageVoiceOnServer({ action = 'get_admin', voiceId = null, adminSecret = '' } = {}) {
+export async function manageVoiceOnServer({ action = 'get_admin', voiceId = null } = {}) {
   try {
     const res = await fetch('/api/manage-voices', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-admin-secret': adminSecret
+        ...(await sessionHeaders())
       },
       body: JSON.stringify({ action, voiceId })
     });
@@ -367,10 +328,26 @@ export async function saveMemoryToSupabase(mem) {
   if (!mem || !mem.id) return false;
 
   try {
+    const toServerImage = async (source) => {
+      if (typeof source !== 'string' || !source.startsWith('blob:')) return source;
+      const response = await fetch(source);
+      if (!response.ok) throw new Error('Unable to read local photo.');
+      const blob = await response.blob();
+      return await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('Unable to encode photo.'));
+        reader.readAsDataURL(blob);
+      });
+    };
+    const payload = { ...mem,
+      imageUrl: await toServerImage(mem.imageUrl),
+      albumImages: await Promise.all((mem.albumImages || []).map(toServerImage))
+    };
     const res = await fetch('/api/submit', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(mem)
+      headers: { 'Content-Type': 'application/json', ...(await sessionHeaders()) },
+      body: JSON.stringify(payload)
     });
 
     if (!res.ok) {
@@ -390,15 +367,14 @@ export async function saveMemoryToSupabase(mem) {
 /**
  * Update memory approval status via Netlify Server Function (/api/admin-action)
  */
-export async function updateMemoryStatusInSupabase(memId, status, approvedBy = null, adminSecretKey = null) {
+export async function updateMemoryStatusInSupabase(memId, status, approvedBy = null) {
   if (!memId) return false;
-  const secretHeader = adminSecretKey || sessionStorage.getItem('mulens_admin_secret') || '';
   try {
     const res = await fetch('/api/admin-action', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-admin-secret': secretHeader
+        ...(await sessionHeaders())
       },
       body: JSON.stringify({
         action: status === 'approved' ? 'approve' : (status === 'rejected' ? 'reject' : status),
@@ -424,40 +400,40 @@ export async function updateMemoryStatusInSupabase(memId, status, approvedBy = n
 /**
  * Delete a memory via Netlify Server Function (/api/admin-action)
  */
-export async function deleteMemoryFromSupabase(memId, adminSecretKey = null) {
-  if (!memId) return false;
-  const secretHeader = adminSecretKey || sessionStorage.getItem('mulens_admin_secret') || '';
+
+export async function deleteMemoryFromSupabase(memId, admin = false) {
+  if (!memId) return { ok: false, status: 400 };
+
   try {
     const res = await fetch('/api/admin-action', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-admin-secret': secretHeader
+        ...(await sessionHeaders())
       },
       body: JSON.stringify({
-        action: 'delete',
+        action: admin ? 'delete' : 'delete_owned',
         memId: String(memId)
       })
     });
 
-    if (!res.ok) {
-      const errJson = await res.json().catch(() => ({}));
-      console.warn('[Server Admin Delete Warning]:', errJson.error || res.statusText);
-      return false;
-    }
+    const json = await res.json().catch(() => ({}));
 
-    const json = await res.json();
-    return json.success || false;
-  } catch (err) {
-    console.error('[Server Admin Delete Exception]:', err);
-    return false;
+    return {
+      ok: res.ok && json.success === true,
+      status: res.status,
+      cleanupPending: json.cleanupPending === true
+    };
+  } catch (error) {
+    console.error('[Memory Delete]', error);
+    return { ok: false, status: 0 };
   }
 }
 
 /**
  * Migrate existing local IndexedDB memories and Blobs to Supabase via Serverless Function (/api/migrate)
  */
-export async function migrateIndexedDBToSupabase(onProgress = null, adminSecretKey = null) {
+export async function migrateIndexedDBToSupabase(onProgress = null) {
   if (!imageStoreDB.db) await imageStoreDB.init();
 
   const rawMemories = await imageStoreDB.getRawMemories();
@@ -483,7 +459,6 @@ export async function migrateIndexedDBToSupabase(onProgress = null, adminSecretK
   let totalFailedImages = 0;
   const allErrors = [];
 
-  const secretHeader = adminSecretKey || sessionStorage.getItem('mulens_admin_secret') || '';
 
   for (let b = 0; b < totalBatches; b++) {
     const startIdx = b * BATCH_SIZE;
@@ -561,7 +536,7 @@ export async function migrateIndexedDBToSupabase(onProgress = null, adminSecretK
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-admin-secret': secretHeader
+        ...(await sessionHeaders())
       },
       body: JSON.stringify({ memories: batchPayload })
     });

@@ -1,0 +1,255 @@
+#featured-memories {
+  --gallery-surface: #fff;
+  --gallery-canvas: #f4f6fa;
+  --gallery-media: #e9eef5;
+  --gallery-text: #14243a;
+  --gallery-muted: #4d617a;
+  --gallery-accent: #214f9a;
+  --gallery-accent-surface: #e7efff;
+  --gallery-border: #dbe3ee;
+  --gallery-shadow: 0 3px 12px #14243a0b;
+  --gallery-hover-shadow: 0 6px 20px #14243a17;
+  padding-block: clamp(52px, 6vw, 92px) clamp(54px, 6vw, 88px);
+  background: var(--gallery-canvas);
+  color: var(--gallery-text);
+}
+
+[data-bs-theme="dark"] #featured-memories {
+  --gallery-surface: #152237;
+  --gallery-canvas: #0e1829;
+  --gallery-media: #1c2d44;
+  --gallery-text: #ecf2fa;
+  --gallery-muted: #bac9dc;
+  --gallery-accent: #b6d3ff;
+  --gallery-accent-surface: #253e62;
+  --gallery-border: #344860;
+  --gallery-shadow: 0 3px 12px #030b1628;
+  --gallery-hover-shadow: 0 6px 20px #030b1660;
+}
+
+#featured-memories .gallery-header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px 26px;
+  margin-bottom: 27px;
+}
+
+#featured-memories .gallery-kicker {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0 0 9px;
+  color: var(--gallery-accent);
+  font-size: .72rem;
+  font-weight: 750;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+}
+
+#featured-memories .gallery-kicker::before {
+  content: '';
+  width: 20px;
+  height: 1px;
+  background: currentColor;
+}
+
+#featured-memories h2 {
+  margin: 0;
+  color: var(--gallery-text);
+  font: 650 clamp(2.55rem, 5vw, 4.1rem)/.96 'Cormorant Garamond', Georgia, serif;
+  letter-spacing: -.037em;
+}
+
+#featured-memories .gallery-description {
+  margin: 13px 0 0;
+  color: var(--gallery-muted);
+  font-size: .95rem;
+  line-height: 1.55;
+}
+
+#featured-memories .gallery-upload {
+  --bs-btn-color: var(--gallery-accent);
+  --bs-btn-hover-color: var(--gallery-accent);
+  --bs-btn-bg: var(--gallery-surface);
+  --bs-btn-hover-bg: var(--gallery-accent-surface);
+  --bs-btn-border-color: var(--gallery-border);
+  --bs-btn-hover-border-color: var(--gallery-accent);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 8px 13px;
+  border-radius: 7px;
+  font-size: .8rem;
+  font-weight: 750;
+}
+
+#featured-memories .filter-nav {
+  justify-content: flex-start;
+  gap: 7px;
+  margin-bottom: 23px;
+  padding-block: 12px;
+  border-block: 1px solid var(--gallery-border);
+}
+
+#featured-memories .filter-btn {
+  min-height: 34px;
+  padding: 4px 10px;
+  border: 1px solid var(--gallery-border);
+  border-radius: 6px;
+  color: var(--gallery-muted);
+  background: var(--gallery-surface);
+  box-shadow: none;
+  font-size: .75rem;
+  font-weight: 700;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+#featured-memories .filter-btn:hover,
+#featured-memories .filter-btn.active {
+  border-color: var(--gallery-accent);
+  color: var(--gallery-accent);
+  background: var(--gallery-accent-surface);
+}
+
+#featured-memories .gallery-masonry-grid { column-gap: clamp(13px, 2.3vw, 30px); }
+#featured-memories .memory-item { margin-bottom: clamp(14px, 2vw, 26px); }
+
+#featured-memories .gallery-memory-card {
+  border: 1px solid var(--gallery-border);
+  border-radius: 10px;
+  background: var(--gallery-surface);
+  box-shadow: var(--gallery-shadow);
+  transition: box-shadow 180ms ease, border-color 180ms ease;
+}
+#featured-memories .gallery-memory-card:hover,
+#featured-memories .gallery-memory-card:focus-within {
+  transform: none;
+  box-shadow: var(--gallery-hover-shadow);
+}
+
+#featured-memories .gallery-cover {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  color: var(--gallery-muted);
+  background: var(--gallery-media);
+}
+#featured-memories .gallery-cover .memory-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: auto var(--gallery-ratio, 4 / 3);
+  object-fit: contain;
+  transform: none;
+  filter: none;
+  transition: none;
+}
+
+#featured-memories .gallery-cover [hidden] { display: none; }
+
+#featured-memories .gallery-missing-image:not([hidden]) {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 6px;
+  aspect-ratio: var(--gallery-ratio, 4 / 3);
+  font-size: .77rem;
+  font-weight: 650;
+}
+#featured-memories .gallery-missing-image i { font-size: 1.3rem; }
+
+#featured-memories .gallery-card-caption {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 13px 13px 14px;
+}
+#featured-memories .gallery-caption-text { min-width: 0; }
+#featured-memories .gallery-card-category {
+  margin: 0 0 5px;
+  color: var(--gallery-accent);
+  font-size: .65rem;
+  font-weight: 750;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+#featured-memories .gallery-card-title {
+  margin: 0;
+  color: var(--gallery-text);
+  font: 700 clamp(1.35rem, 2.1vw, 1.7rem)/1.05 'Cormorant Garamond', Georgia, serif;
+  overflow-wrap: anywhere;
+}
+#featured-memories .gallery-card-credit,
+#featured-memories .gallery-album-count {
+  margin: 5px 0 0;
+  color: var(--gallery-muted);
+  font-size: .72rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+#featured-memories .gallery-album-count i { margin-inline-end: 4px; }
+#featured-memories .gallery-card-actions { display: flex; flex: none; gap: 5px; }
+#featured-memories .gallery-card-actions button:not([hidden]) {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--gallery-border);
+  border-radius: 6px;
+  color: var(--gallery-muted);
+  background: var(--gallery-surface);
+}
+#featured-memories .gallery-card-actions button:hover { background: var(--gallery-accent-surface); }
+#featured-memories .gallery-favorite-btn[aria-pressed="true"] { color: var(--gallery-accent); }
+
+#featured-memories .gallery-feedback:not(.visually-hidden) {
+  padding: 13px 16px;
+  margin: 0 0 18px;
+  border: 1px solid var(--gallery-border);
+  border-radius: 8px;
+  background: var(--gallery-surface);
+  color: var(--gallery-muted);
+  font-size: .83rem;
+}
+#featured-memories .gallery-empty-state {
+  column-span: all;
+  display: grid;
+  place-items: center;
+  gap: 7px;
+  padding: 35px 18px;
+  border: 1px solid var(--gallery-border);
+  border-radius: 9px;
+  background: var(--gallery-surface);
+  color: var(--gallery-muted);
+  text-align: center;
+  font-size: .8rem;
+}
+#featured-memories .gallery-empty-state strong { color: var(--gallery-text); font-size: .95rem; }
+#featured-memories .gallery-empty-state p { margin: 0; }
+#featured-memories .gallery-skeleton {
+  break-inside: avoid;
+  min-height: 210px;
+  margin-bottom: 16px;
+  border: 1px solid var(--gallery-border);
+  border-radius: 10px;
+  background: var(--gallery-media);
+}
+#featured-memories .gallery-skeleton:nth-child(2) { min-height: 270px; }
+#featured-memories :focus-visible { outline: 2px solid var(--gallery-accent); outline-offset: 2px; }
+#featured-memories .gallery-cover:focus-visible { outline-offset: -4px; }
+
+@media (max-width: 575.98px) {
+  #featured-memories .gallery-header { margin-bottom: 20px; }
+  #featured-memories .filter-nav { gap: 5px; margin-bottom: 17px; }
+  #featured-memories .filter-btn { padding-inline: 8px; }
+  #featured-memories .gallery-skeleton:nth-child(n+2) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #featured-memories .filter-btn,
+  #featured-memories .gallery-memory-card { transition: none; }
+}

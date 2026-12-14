@@ -1,15 +1,29 @@
 /**
  * MULens - Core Interactive Application & Auth System
- * Frontend Simulated Authentication with LocalStorage
+ * Supabase authentication (migration in progress)
  */
 
 import * as MULensData from '../data.ts';
 import { imageStoreDB } from './idb.js';
+import { bindAdminWorkspace, renderAdminAccount, renderAdminMetric, renderAdminQueue } from './admin-workspace.js';
+import { bindHomepageNavigation, bindHomepageSlideshow, renderHomepageStatistic } from './homepage.js';
+
+import {
+  registerWithEmail,
+  loginWithEmail,
+  logoutFromSupabase,
+  getAuthenticatedUser,
+  checkServerAuthorization,
+  getTotpFactors,
+  enrollAdminTotp,
+  verifyAdminTotp
+} from './auth.js';
 import {
   initSupabase,
   fetchMemoriesFromSupabase,
   fetchPOTWFromSupabase,
   setPOTWOnServer,
+  clearPOTWOnServer,
   fetchEventsFromSupabase,
   manageEventOnServer,
   fetchCampusVoices,
@@ -97,12 +111,26 @@ if (typeof window !== 'undefined') {
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
+  let adminMemoriesAvailable = false;
+  let adminEventsAvailable = false;
+  let adminVoicesState = 'loading';
+  let homepageEvents = null;
+  let homepageVoices = null;
+
+  bindHomepageSlideshow(document.getElementById('hero'), MULensData.HERO_SLIDES.map(slide => normalizeImgUrl(slide.imageUrl)));
+  bindHomepageNavigation();
+
+  async function refreshMemoryList() {
+    adminMemoriesAvailable = false;
+    await fetchMemoriesFromSupabase(() => { adminMemoriesAvailable = true; });
+  }
+
   // Initialize IndexedDB storage engine for media files & custom memories
   await imageStoreDB.init();
 
   // Initialize Supabase Cloud Storage & Database connection
   await initSupabase();
-  await fetchMemoriesFromSupabase();
+  await refreshMemoryList();
   try {
     const potw = await fetchPOTWFromSupabase();
     window.__POTW_GLOBAL = potw || null;
@@ -110,13 +138,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     window.__POTW_GLOBAL = null;
   }
   try {
-    const events = await fetchEventsFromSupabase();
+    const events = await fetchEventsFromSupabase(() => { adminEventsAvailable = true; });
     window.__EVENTS_GLOBAL = Array.isArray(events) ? events : [];
+    if (adminEventsAvailable) homepageEvents = events;
   } catch (e) {
     window.__EVENTS_GLOBAL = [];
   }
   try {
-    const voicesData = await fetchAllCampusVoices();
+    const voicesData = await fetchCampusVoices();
+    updateHomepageVoicesStatistic(voicesData);
     window.__VOICES_GLOBAL = voicesData || { voices: [], featuredVoiceId: null };
   } catch (e) {
     window.__VOICES_GLOBAL = { voices: [], featuredVoiceId: null };
@@ -129,7 +159,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       id: 'usr_admin',
       name: 'Shariar Adnan (Admin)',
       email: 'shariaradnan88@gmail.com',
-      password: 'adminpassword123',
       dept: 'University Media Director',
       role: 'Administrator',
       isAdmin: true,
@@ -141,7 +170,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       id: 'usr_alex',
       name: 'Alex Rivera',
       email: 'alex.rivera@university.edu',
-      password: 'password123',
       dept: "Media Arts '27",
       role: 'Student Photographer',
       isAdmin: false,
@@ -153,7 +181,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       id: 'usr_elena',
       name: 'Elena Rostova',
       email: 'elena.rostova@university.edu',
-      password: 'password123',
       dept: "Photojournalism '26",
       role: 'Senior Editorial Fellow',
       isAdmin: false,
@@ -165,7 +192,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       id: 'usr_fahmid',
       name: 'Fahmid Samin',
       email: 'fahim.rahman@demo.mulens.local',
-      password: 'Demo@1234',
       dept: 'CSE',
       role: 'Student',
       isAdmin: false,
@@ -177,7 +203,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       id: 'usr_masrura',
       name: 'Masrura Chowdhury',
       email: 'nusrat.jahan@demo.mulens.local',
-      password: 'Demo@1234',
       dept: 'EEE',
       role: 'Student',
       isAdmin: false,
@@ -189,7 +214,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       id: 'usr_tahsin',
       name: 'Tahsin Ahmed',
       email: 'tahsin.ahmed@demo.mulens.local',
-      password: 'Demo@1234',
       dept: 'BBA',
       role: 'Student',
       isAdmin: false,
@@ -201,7 +225,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       id: 'usr_sagor',
       name: 'Sagor Chowdhury',
       email: 'mehedi.hasan@demo.mulens.local',
-      password: 'Demo@1234',
       dept: 'English',
       role: 'Student',
       isAdmin: false,
@@ -222,15 +245,19 @@ document.addEventListener('DOMContentLoaded', async () => {
         updated = true;
       }
     });
+    // Remove legacy plaintext passwords without deleting profile records.
+    storedUsersList.forEach(user => {
+      if (Object.prototype.hasOwnProperty.call(user, 'password')) {
+        delete user.password;
+        updated = true;
+      }
+    });
     if (updated) {
       localStorage.setItem('campuslens_users', JSON.stringify(storedUsersList));
     }
   }
 
-  // Ensure default active user is set to Admin (Shariar Adnan) if not logged in
-  if (!localStorage.getItem('campuslens_user')) {
-    localStorage.setItem('campuslens_user', JSON.stringify(defaultUsers[0]));
-  }
+  // No automatic demo login.
 
   // Sample initial favorites for Alex Rivera if not set
   if (!localStorage.getItem('campuslens_favorites_usr_alex')) {
@@ -282,42 +309,270 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Helper functions for state
   const getUsers = () => JSON.parse(localStorage.getItem('campuslens_users') || '[]');
-  const getCurrentUser = () => JSON.parse(localStorage.getItem('campuslens_user') || 'null');
+  let activeUser = null;
+  localStorage.removeItem('campuslens_user');
+  const getCurrentUser = () => activeUser;
 
-  const isAdminUser = (user) => {
-    if (!user) return false;
-    if (user.isAdmin === true) return true;
-    const email = (user.email || '').toLowerCase();
-    const role = (user.role || '').toLowerCase();
-    return email === 'shariaradnan88@gmail.com' || email.includes('admin') || role.includes('admin');
+// Admin access requires server-verified role AND MFA authorization.
+const isAdminUser = (user) =>
+  user?.serverRole === 'admin' &&
+  user?.adminAuthorized === true;
+
+  // Build the frontend profile using server-verified authorization.
+async function buildAuthenticatedProfile(authUser) {
+
+
+  const baseProfile = {
+    id: authUser.id,
+    name: authUser.user_metadata?.full_name || 'MULens Member',
+    email: authUser.email,
+    dept: authUser.user_metadata?.department || 'Campus Media',
+    studentId: authUser.user_metadata?.student_id || '',
+    batch: authUser.user_metadata?.batch || '',
+    avatar: authUser.user_metadata?.avatar_url || '',
+    role: 'Member',
+    isAdmin: false,
+    serverRole: 'unknown',
+    aal: null,
+    adminAuthorized: false
   };
 
-  const canDeleteMemory = (mem) => {
-    if (!mem) return false;
-    const currentUser = getCurrentUser();
-    if (!currentUser) return false;
+  try {
+    const result = await checkServerAuthorization();
 
-    // Admin user can delete ANY memory
-    if (isAdminUser(currentUser) || currentUser.isAdmin === true) return true;
-
-    const currentName = (currentUser.name || '').toLowerCase();
-    const currentId = String(currentUser.id || '');
-
-    // Extract author & owner details safely
-    const authorName = (mem.author && typeof mem.author === 'object' ? mem.author.name : (mem.author || '')).toLowerCase();
-    const memOwnerId = String(mem.ownerId || mem.userId || mem.createdBy || (mem.author && mem.author.id) || '');
-
-    if (currentId && memOwnerId && currentId === memOwnerId) return true;
-    if (currentName && authorName && currentName === authorName) return true;
-
-    // Check custom memory ownership
-    if (mem.id && String(mem.id).startsWith('mem_custom_')) {
-      if ((authorName && currentName && authorName === currentName) || (memOwnerId && currentId && memOwnerId === currentId)) {
-        return true;
-      }
+    if (
+      result.status !== 200 ||
+      !['admin', 'user'].includes(result.role)
+    ) {
+      console.warn('[Auth] Server role verification failed.');
+      return baseProfile;
     }
 
-    return false;
+    const isAdminRole = result.role === 'admin';
+
+    return {
+      ...baseProfile,
+      role: isAdminRole ? 'Administrator' : 'Student Creator',
+      serverRole: result.role,
+      aal: result.aal || 'aal1',
+      adminAuthorized:
+        isAdminRole && result.adminAuthorized === true,
+      isAdmin:
+        isAdminRole && result.adminAuthorized === true
+    };
+
+  } catch (error) {
+    console.error('[Auth] Authorization check failed:', error);
+    return baseProfile;
+  }
+}
+
+
+// ==========================================
+// MULens Admin MFA - UI & Verification Flow
+// ==========================================
+
+let pendingAdminMfa = null;
+
+function setAdminMfaStatus(message, type = 'info') {
+  const status = document.getElementById('adminMfaStatus');
+  if (!status) return;
+
+  status.className = `small mt-3 text-${type}`;
+  status.textContent = message;
+}
+
+async function completeLoginWithMfa(authUser) {
+  const authResult = await checkServerAuthorization();
+
+  if (authResult.status !== 200) {
+    throw new Error('Server authorization failed.');
+  }
+
+  // Normal users do not need Admin MFA.
+  if (authResult.role !== 'admin') {
+    return await buildAuthenticatedProfile(authUser);
+  }
+
+  // Already verified Admin session.
+  if (authResult.adminAuthorized === true) {
+    return await buildAuthenticatedProfile(authUser);
+  }
+
+  const modalEl = document.getElementById('adminMfaModal');
+  const qrPanel = document.getElementById('adminMfaQrPanel');
+  const otpPanel = document.getElementById('adminMfaOtpPanel');
+  const qrImage = document.getElementById('adminMfaQrImage');
+  const secretEl = document.getElementById('adminMfaSecret');
+  const otpInput = document.getElementById('adminMfaOtpInput');
+
+  if (!modalEl || !qrPanel || !otpPanel) {
+    throw new Error('Admin MFA interface is unavailable.');
+  }
+
+  const factors = await getTotpFactors();
+
+  let factorId;
+
+  if (factors.verified.length > 0) {
+    // Existing Authenticator enrollment.
+    factorId = factors.verified[0].id;
+
+    qrPanel.classList.add('d-none');
+    otpPanel.classList.remove('d-none');
+
+    setAdminMfaStatus(
+      'Enter the code from your Authenticator app.',
+      'info'
+    );
+
+  } else {
+    if (factors.unverified.length > 0) {
+      throw new Error(
+        'An unfinished MFA enrollment exists. ' +
+        'We need to clean it up before starting a new enrollment.'
+      );
+    }
+
+    // First-time enrollment.
+    const enrollment = await enrollAdminTotp();
+
+    factorId = enrollment.factorId;
+
+    qrImage.src = enrollment.qrCode;
+    secretEl.textContent = enrollment.secret;
+
+    qrPanel.classList.remove('d-none');
+    otpPanel.classList.remove('d-none');
+
+    setAdminMfaStatus(
+      'Scan the QR code, then enter your 6-digit code.',
+      'info'
+    );
+  }
+
+  otpInput.value = '';
+
+  const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+
+  return new Promise((resolve) => {
+    pendingAdminMfa = {
+      authUser,
+      factorId,
+      resolve
+    };
+
+    modal.show();
+    setTimeout(() => otpInput.focus(), 300);
+  });
+}
+
+// Verify the submitted Authenticator code.
+const adminMfaForm = document.getElementById('adminMfaVerifyForm');
+
+if (adminMfaForm) {
+  adminMfaForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    if (!pendingAdminMfa) return;
+
+    const input = document.getElementById('adminMfaOtpInput');
+    const button = document.getElementById('adminMfaVerifyBtn');
+
+    if (button) button.disabled = true;
+
+    try {
+      const result = await verifyAdminTotp(
+        pendingAdminMfa.factorId,
+        input.value
+      );
+
+      if (result.currentLevel !== 'aal2') {
+        throw new Error('MFA verification did not reach aal2.');
+      }
+
+      // Confirm authorization independently on the server.
+      const serverResult = await checkServerAuthorization();
+
+      if (
+        serverResult.status !== 200 ||
+        serverResult.role !== 'admin' ||
+        serverResult.adminAuthorized !== true
+      ) {
+        throw new Error(
+          'MFA verified, but Admin authorization is not confirmed.'
+        );
+      }
+
+      const profile = await buildAuthenticatedProfile(
+        pendingAdminMfa.authUser
+      );
+
+      if (!profile.adminAuthorized) {
+        throw new Error('Admin authorization could not be confirmed.');
+      }
+
+      const pending = pendingAdminMfa;
+      pendingAdminMfa = null;
+
+      bootstrap.Modal.getInstance(
+        document.getElementById('adminMfaModal')
+      )?.hide();
+
+      setAdminMfaStatus('Admin verification successful!', 'success');
+
+      pending.resolve(profile);
+
+    } catch (error) {
+      console.error('[Admin MFA]', error);
+
+      setAdminMfaStatus(
+        error.message || 'Invalid verification code. Try again.',
+        'danger'
+      );
+
+    } finally {
+      if (button) button.disabled = false;
+    }
+  });
+}
+
+// Cancel Admin login and sign out.
+const adminMfaLogoutBtn = document.getElementById('adminMfaLogoutBtn');
+
+if (adminMfaLogoutBtn) {
+  adminMfaLogoutBtn.addEventListener('click', async () => {
+    const pending = pendingAdminMfa;
+    pendingAdminMfa = null;
+
+    try {
+      await logoutFromSupabase();
+    } catch (error) {
+      console.error('[Admin MFA] Logout failed:', error);
+    }
+
+    setCurrentUser(null);
+
+    bootstrap.Modal.getInstance(
+      document.getElementById('adminMfaModal')
+    )?.hide();
+
+    if (pending) pending.resolve(null);
+
+    showToast('Admin login cancelled.', 'info');
+  });
+}
+
+
+const canDeleteMemory = (mem) => {
+    const user = getCurrentUser();
+
+    if (!mem || !user) return false;
+    if (isAdminUser(user)) return true;
+
+    const ownerId = String(mem.ownerId || mem.userId || '');
+
+    return !!ownerId && ownerId === String(user.id);
   };
 
   const getUserUploads = (userOrUserId) => {
@@ -341,7 +596,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const authorName = (m.author && typeof m.author === 'object' ? m.author.name : (m.author || '')).toLowerCase();
 
       if (userIdStr && memOwnerId && userIdStr === memOwnerId) return true;
-      if (userNameLower && authorName && userNameLower === authorName) return true;
+
 
       // Check legacy userAlbums stored in localStorage
       const legacyAlbums = getUserAlbums(user.id);
@@ -369,12 +624,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     const approvedBy = currentUser ? (currentUser.name || currentUser.id) : 'Admin';
 
     // 1. Update status in Supabase Database
-    await updateMemoryStatusInSupabase(memIdStr, 'approved', approvedBy);
+    if (!await updateMemoryStatusInSupabase(memIdStr, 'approved', approvedBy)) {
+      showToast('Approval failed. Memory status unchanged.', 'danger');
+      return;
+    }
 
     // 2. Update status in IndexedDB
     const customMemories = imageStoreDB.cachedMemories || [];
     const targetMem = customMemories.find(m => String(m.id) === memIdStr);
-    
+
     if (targetMem) {
       targetMem.status = 'approved';
       targetMem.approvedAt = Date.now();
@@ -391,7 +649,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     showToast('🟢 Submission approved and published globally to Supabase!', 'success');
 
-    await fetchMemoriesFromSupabase();
+    await refreshMemoryList();
     await imageStoreDB.reloadMemoryCache();
     renderDynamicDataFromDataTS();
     renderAdminSpaceView();
@@ -403,7 +661,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     const memIdStr = String(memId);
 
     // 1. Update status in Supabase Database
-    await updateMemoryStatusInSupabase(memIdStr, 'rejected');
+    if (!await updateMemoryStatusInSupabase(memIdStr, 'rejected')) {
+      showToast('Rejection failed. Memory status unchanged.', 'danger');
+      return;
+    }
 
     // 2. Update status in IndexedDB
     const customMemories = imageStoreDB.cachedMemories || [];
@@ -422,7 +683,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     showToast('🔴 Submission rejected.', 'danger');
 
-    await fetchMemoriesFromSupabase();
+    await refreshMemoryList();
     await imageStoreDB.reloadMemoryCache();
     renderDynamicDataFromDataTS();
     renderAdminSpaceView();
@@ -430,14 +691,47 @@ document.addEventListener('DOMContentLoaded', async () => {
     renderProfileTabs();
   }
 
-  const setCurrentUser = (user) => {
-    if (user) {
-      localStorage.setItem('campuslens_user', JSON.stringify(user));
-    } else {
-      localStorage.removeItem('campuslens_user');
+
+ const setCurrentUser = (user) => {
+  const previousUser = activeUser;
+  activeUser = user || null;
+
+  if (isAdminUser(previousUser) &&
+      (!isAdminUser(activeUser) || previousUser.id !== activeUser?.id)) {
+    window.__VOICES_GLOBAL = { voices: [], featuredVoiceId: null };
+
+    adminVoicesState = 'loading';
+    document.getElementById('admin-voices-table-body')?.replaceChildren();
+    renderAdminMetric('voices', null, adminVoicesState);
+    document.getElementById('admin-overview-queue')?.replaceChildren();
+
+    fetchCampusVoices().then(data => {
+      updateHomepageVoicesStatistic(data);
+      if (!isAdminUser(getCurrentUser()) && data) {
+        window.__VOICES_GLOBAL = data;
+        renderCampusVoices();
+        renderAllVoicesModal();
+      }
+    });
+  }
+  renderAuthState();
+};
+  // Secure Supabase Logout
+  const handleSecureLogout = async () => {
+    try {
+      await logoutFromSupabase();
+
+      setCurrentUser(null);
+
+      showToast('You have logged out successfully.', 'success');
+      window.location.hash = '#home';
+
+    } catch (error) {
+      console.error('[Auth] Logout failed:', error);
+      showToast('Logout failed. Please try again.', 'danger');
     }
-    renderAuthState();
   };
+
 
   const getUserFavorites = (userId) => {
     if (!userId) return [];
@@ -447,6 +741,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const setUserFavorites = (userId, favs) => {
     localStorage.setItem(`campuslens_favorites_${userId}`, JSON.stringify(favs));
     renderProfileTabs();
+    if (getCurrentUser()?.id === userId) syncGalleryControls();
   };
 
   const getUserAlbums = (userId) => {
@@ -513,7 +808,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const AudioContext = window.AudioContext || window.webkitAudioContext;
         if (!AudioContext) return;
         const ctx = new AudioContext();
-        
+
         const bufferSize = ctx.sampleRate * 0.05;
         const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
         const data = buffer.getChannelData(0);
@@ -643,7 +938,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // --------------------------------------------------------------------------
   function initScrollReveal() {
     const revealElements = document.querySelectorAll(
-      '#page-home section, #page-home .memory-card, #page-home .event-card, #page-home .testimonial-card'
+      '#page-home section:not(.archive-hero, .archive-tools, #featured-memories), #page-home .memory-card:not(.gallery-memory-card), #page-home .event-card, #page-home .testimonial-card'
     );
 
     if (!revealElements.length) return;
@@ -715,6 +1010,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Dark Mode Toggle (Desktop & Mobile)
   const themeToggleBtn = document.getElementById('theme-toggle');
   const themeToggleMobileBtn = document.getElementById('theme-toggle-mobile');
+  const adminThemeToggle = document.getElementById('admin-theme-toggle');
   const htmlElement = document.documentElement;
   const savedTheme = localStorage.getItem('campuslens-theme') || 'light';
   htmlElement.setAttribute('data-bs-theme', savedTheme);
@@ -732,8 +1028,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (themeToggleBtn) themeToggleBtn.addEventListener('click', toggleTheme);
   if (themeToggleMobileBtn) themeToggleMobileBtn.addEventListener('click', toggleTheme);
 
+  adminThemeToggle?.addEventListener('click', toggleTheme);
+
   function updateThemeIcon(theme) {
-    const toggleBtns = document.querySelectorAll('#theme-toggle, #theme-toggle-mobile');
+    adminThemeToggle?.setAttribute('aria-pressed', String(theme === 'dark'));
+    const toggleBtns = document.querySelectorAll('#theme-toggle, #theme-toggle-mobile, #admin-theme-toggle');
     toggleBtns.forEach(btn => {
       const icon = btn.querySelector('i');
       if (icon) {
@@ -742,7 +1041,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
-  // Floating Navbar Scrollspy for Active Section Glow
+  // Keep the public navigation in sync with the current section
   function updateActiveNavLink() {
     const homePage = document.getElementById('page-home');
     if (!homePage || homePage.classList.contains('d-none')) {
@@ -751,7 +1050,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const navSections = document.querySelectorAll('#page-home section[id]');
     if (!navSections.length) return;
     let currentSection = 'hero';
-    const scrollPosition = window.scrollY + 220;
+    const navbarBottom = document.querySelector('.navbar-custom').getBoundingClientRect().bottom;
+    const scrollPosition = window.scrollY + navbarBottom + 24;
 
     navSections.forEach(section => {
       const sectionTop = section.offsetTop;
@@ -764,15 +1064,50 @@ document.addEventListener('DOMContentLoaded', async () => {
     const allNavLinks = document.querySelectorAll('.navbar-custom .nav-link, #offcanvasNavbar .nav-link');
     allNavLinks.forEach(link => {
       const href = link.getAttribute('href');
-      if (href === `#${currentSection}`) {
-        link.classList.add('active');
-      } else {
-        link.classList.remove('active');
-      }
+      const active = href === `#${currentSection}`;
+      link.classList.toggle('active', active);
+      if (active) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
     });
   }
 
   window.addEventListener('scroll', updateActiveNavLink);
+
+
+
+function safeMulensMediaUrl(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw || /[\x00-\x1f\x7f]/.test(raw)) return '';
+
+  if (/^data:image\/(jpeg|png|webp|gif|avif);base64,[a-z0-9+/=]+$/i.test(raw)) {
+    return raw;
+  }
+
+  try {
+    const url = new URL(raw, window.location.href);
+
+    if (url.protocol === 'https:' || url.protocol === 'http:') {
+      return url.href;
+    }
+
+    if (url.protocol === 'blob:' &&
+        url.origin === window.location.origin) {
+      return url.href;
+    }
+  } catch {}
+
+  return '';
+}
+
+function escapeMulensHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  })[char]);
+}
 
   // Toast Function
   function showToast(message, type = 'primary') {
@@ -788,7 +1123,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       <div class="d-flex">
         <div class="toast-body d-flex align-items-center gap-2">
           <i class="bi bi-info-circle-fill fs-5"></i>
-          <span>${message}</span>
+          <span>${escapeMulensHtml(message)}</span>
         </div>
         <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
       </div>
@@ -812,6 +1147,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   function renderAuthState() {
     const currentUser = getCurrentUser();
     const isUserAdmin = isAdminUser(currentUser);
+    syncGalleryControls();
+    renderAdminAccount(
+      isUserAdmin ? currentUser.name : '',
+      isUserAdmin ? safeMulensMediaUrl(currentUser.avatar) : '',
+      isUserAdmin
+    );
 
     const navAdminLink = document.getElementById('nav-admin-link');
     const mobileAdminLink = document.getElementById('mobile-admin-link');
@@ -839,13 +1180,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       navAuthContainer.innerHTML = `
         <div class="dropdown">
           <button class="nav-user-btn dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-            <img src="${currentUser.avatar}" alt="${currentUser.name}" class="nav-user-avatar">
-            <span class="d-none d-md-inline text-truncate" style="max-width: 120px;">${currentUser.name.split(' ')[0]}</span>
+            <img src="${escapeMulensHtml(safeMulensMediaUrl(currentUser.avatar))}" alt="${escapeMulensHtml(currentUser.name)}" class="nav-user-avatar">
+            <span class="d-none d-md-inline text-truncate" style="max-width: 120px;">${escapeMulensHtml(currentUser.name.split(' ')[0])}</span>
           </button>
           <ul class="dropdown-menu dropdown-menu-end user-dropdown-menu">
             <li class="user-dropdown-header">
-              <div class="fw-bold text-truncate">${currentUser.name}</div>
-              <div class="text-muted extra-small text-truncate">${currentUser.email}</div>
+              <div class="fw-bold text-truncate">${escapeMulensHtml(currentUser.name)}</div>
+              <div class="text-muted extra-small text-truncate">${escapeMulensHtml(currentUser.email)}</div>
             </li>
             <li>
               <button class="dropdown-item-custom profile-trigger" data-tab="overview">
@@ -889,10 +1230,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         mobileAuthContainer.innerHTML = `
           <div class="p-3 bg-body-tertiary rounded-3 border">
             <div class="d-flex align-items-center gap-3 mb-3">
-              <img src="${currentUser.avatar}" class="rounded-circle" style="width: 42px; height: 42px; object-fit: cover;">
+              <img src="${escapeMulensHtml(safeMulensMediaUrl(currentUser.avatar))}" class="rounded-circle" style="width: 42px; height: 42px; object-fit: cover;">
               <div class="flex-grow-1 overflow-hidden">
-                <div class="fw-bold text-truncate">${currentUser.name}</div>
-                <div class="text-muted extra-small text-truncate">${currentUser.dept || currentUser.role}</div>
+                <div class="fw-bold text-truncate">${escapeMulensHtml(currentUser.name)}</div>
+                <div class="text-muted extra-small text-truncate">${escapeMulensHtml(currentUser.dept || currentUser.role)}</div>
               </div>
             </div>
             <div class="d-grid gap-2">
@@ -940,19 +1281,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Attach Logout listeners
     const logoutBtn = document.getElementById('logout-btn');
     if (logoutBtn) {
-      logoutBtn.addEventListener('click', () => {
-        setCurrentUser(null);
-        showToast('You have logged out successfully.', 'info');
-      });
-    }
+  logoutBtn.addEventListener('click', handleSecureLogout);
+}
 
     const mobileLogoutBtn = document.getElementById('mobile-logout-btn');
     if (mobileLogoutBtn) {
-      mobileLogoutBtn.addEventListener('click', () => {
-        setCurrentUser(null);
-        showToast('You have logged out successfully.', 'info');
-      });
-    }
+  mobileLogoutBtn.addEventListener('click', handleSecureLogout);
+}
 
     // Update Profile Modal details if rendered
     renderProfileTabs();
@@ -1102,7 +1437,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   function openProfileMediaInLightbox(type) {
-    const currentUser = getCurrentUser() || defaultUsers[0];
+    const currentUser = getCurrentUser();
+    if (!currentUser) return;
     const isAvatar = type === 'avatar';
     const imgUrl = isAvatar 
       ? (currentUser.avatar || DEFAULT_PROFILE_AVATAR) 
@@ -1319,9 +1655,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (avatarImg) avatarImg.src = currentUser.avatar;
     if (displayName) displayName.innerText = currentUser.name;
     if (displayRole) displayRole.innerText = currentUser.role || 'Student Photographer';
-    if (displayDept) displayDept.innerHTML = `<i class="bi bi-mortarboard me-1"></i>${currentUser.dept || 'Campus Media'}`;
+    if (displayDept) displayDept.innerHTML = `<i class="bi bi-mortarboard me-1"></i>${escapeMulensHtml(currentUser.dept || 'Campus Media')}`;
     if (bioText) bioText.innerText = currentUser.bio || 'MULens Creator';
-    if (gearText && currentUser.gear) gearText.innerHTML = `<div>• Gear: ${currentUser.gear}</div>`;
+    if (gearText && currentUser.gear) gearText.innerHTML = `<div>• Gear: ${escapeMulensHtml(currentUser.gear)}</div>`;
     if (emailText) emailText.innerText = currentUser.email;
 
     // Load Favorites & Albums
@@ -1356,17 +1692,17 @@ document.addEventListener('DOMContentLoaded', async () => {
         favoritesGrid.innerHTML = userFavs.map(fav => `
           <div class="col-6 col-md-4">
             <div class="fav-photo-card shadow-sm">
-              <img src="${fav.img}" alt="${fav.title}" class="fav-photo-img" loading="lazy">
+              <img src="${escapeMulensHtml(safeMulensMediaUrl(fav.img))}" alt="${escapeMulensHtml(fav.title)}" class="fav-photo-img" loading="lazy">
               <div class="fav-photo-overlay">
                 <div class="d-flex justify-content-between align-items-center">
-                  <span class="badge bg-primary-subtle text-primary extra-small">${fav.tag || 'Gallery'}</span>
-                  <button class="btn btn-danger btn-xs rounded-circle remove-fav-btn" data-id="${fav.id}" title="Remove from Favorites">
+                  <span class="badge bg-primary-subtle text-primary extra-small">${escapeMulensHtml(fav.tag || 'Gallery')}</span>
+                  <button class="btn btn-danger btn-xs rounded-circle remove-fav-btn" data-id="${escapeMulensHtml(fav.id)}" title="Remove from Favorites">
                     <i class="bi bi-trash-fill"></i>
                   </button>
                 </div>
                 <div class="text-white extra-small">
-                  <div class="fw-bold text-truncate">${fav.title}</div>
-                  <div class="opacity-75">${fav.author}</div>
+                  <div class="fw-bold text-truncate">${escapeMulensHtml(fav.title)}</div>
+                  <div class="opacity-75">${escapeMulensHtml(fav.author)}</div>
                 </div>
               </div>
             </div>
@@ -1417,33 +1753,33 @@ document.addEventListener('DOMContentLoaded', async () => {
             <div class="col-6 col-md-4">
               <div class="memory-card memory-card-trigger fav-photo-card shadow-sm position-relative rounded-3 overflow-hidden ${isAlbum ? 'album-card-stacked' : ''}"
                    style="height: 180px; cursor: pointer;"
-                   data-id="${mem.id}"
-                   data-title="${mem.title.replace(/"/g, '&quot;')}"
-                   data-img="${safeImg}"
-                   data-album="${albumJson}"
-                   data-author="${authorName.replace(/"/g, '&quot;')}"
-                   data-author-role="${authorRole.replace(/"/g, '&quot;')}"
-                   data-author-avatar="${authorAvatar}"
-                   data-location="${(mem.location || 'Campus').replace(/"/g, '&quot;')}"
-                   data-date="${mem.date || 'Recent'}"
-                   data-tag="${mem.badgeLabel || mem.category || 'Gallery'}"
-                   data-desc="${(mem.description || mem.title).replace(/"/g, '&quot;')}">
-                <img src="${safeImg}" alt="${mem.title.replace(/"/g, '&quot;')}" class="fav-photo-img" loading="lazy">
+                   data-id="${escapeMulensHtml(mem.id)}"
+                   data-title="${escapeMulensHtml(mem.title)}"
+                   data-img="${escapeMulensHtml(safeImg)}"
+                   data-album="${escapeMulensHtml(albumJson)}"
+                   data-author="${escapeMulensHtml(authorName)}"
+                   data-author-role="${escapeMulensHtml(authorRole)}"
+                   data-author-avatar="${escapeMulensHtml(authorAvatar)}"
+                   data-location="${escapeMulensHtml((mem.location || 'Campus'))}"
+                   data-date="${escapeMulensHtml(mem.date || 'Recent')}"
+                   data-tag="${escapeMulensHtml(mem.badgeLabel || mem.category || 'Gallery')}"
+                   data-desc="${escapeMulensHtml((mem.description || mem.title))}">
+                <img src="${escapeMulensHtml(safeMulensMediaUrl(safeImg))}" alt="${escapeMulensHtml(mem.title)}" class="fav-photo-img" loading="lazy">
                 <div class="fav-photo-overlay d-flex flex-column justify-content-between p-2">
                   <div class="d-flex justify-content-between align-items-center gap-1">
                     <div class="d-flex align-items-center gap-1 overflow-hidden">
                       ${getStatusBadgeHtml(mem.status)}
                     </div>
                     ${canDel ? `
-                    <button class="btn btn-danger btn-xs px-2 py-1 rounded-pill delete-memory-trigger shadow-sm" data-id="${mem.id}" title="Delete Memory Album">
+                    <button class="btn btn-danger btn-xs px-2 py-1 rounded-pill delete-memory-trigger shadow-sm" data-id="${escapeMulensHtml(mem.id)}" title="Delete Memory Album">
                       <i class="bi bi-trash-fill"></i>
                     </button>
                     ` : ''}
                   </div>
                   <div class="text-white extra-small mt-2">
-                    <div class="fw-bold text-truncate">${mem.title}</div>
+                    <div class="fw-bold text-truncate">${escapeMulensHtml(mem.title)}</div>
                     <div class="opacity-75 d-flex justify-content-between align-items-center mt-1">
-                      <span><i class="bi bi-geo-alt me-1"></i>${mem.location || 'Campus'}</span>
+                      <span><i class="bi bi-geo-alt me-1"></i>${escapeMulensHtml(mem.location || 'Campus')}</span>
                       ${isAlbum ? `<span class="badge bg-warning text-dark extra-small">${albumImgs.length} Photos</span>` : ''}
                     </div>
                   </div>
@@ -1498,8 +1834,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       const newPass = document.getElementById('settingNewPass')?.value;
       const confirmPass = document.getElementById('settingConfirmPass')?.value;
 
-      if (newPass && newPass !== confirmPass) {
-        showToast('New passwords do not match!', 'danger');
+      // Do not save passwords locally. Real password change will be added via Supabase.
+      if (newPass || confirmPass) {
+        showToast('Password change is not available yet. Please leave these fields empty.', 'warning');
         return;
       }
 
@@ -1510,8 +1847,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         dept: newDept || currentUser.dept,
         avatar: newAvatar || currentUser.avatar,
         bio: newBio || currentUser.bio,
-        gear: newGear || currentUser.gear,
-        password: newPass ? newPass : currentUser.password
+        gear: newGear || currentUser.gear
       };
 
       // Update in users array & current user
@@ -1651,125 +1987,137 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   });
 
-  // Login Form Submission
-  const loginForm = document.getElementById('login-form');
-  if (loginForm) {
-    loginForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const email = document.getElementById('loginEmail')?.value.trim();
-      const password = document.getElementById('loginPassword')?.value;
+  // Login Form Submission — Supabase Auth
+const loginForm = document.getElementById('login-form');
 
-      const users = getUsers();
-      const userMatch = users.find(u => u.email.toLowerCase() === email.toLowerCase() && u.password === password);
+if (loginForm) {
+  loginForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
 
-      if (userMatch) {
-        setCurrentUser(userMatch);
-        showToast(`Welcome back, ${userMatch.name}!`, 'success');
+    const email = document.getElementById('loginEmail')?.value.trim();
+    const password = document.getElementById('loginPassword')?.value;
+    const submitBtn = loginForm.querySelector('[type="submit"]');
 
-        const loginModalEl = document.getElementById('loginModal');
-        if (loginModalEl && typeof bootstrap !== 'undefined') {
-          const modal = bootstrap.Modal.getInstance(loginModalEl);
-          if (modal) modal.hide();
-        }
-        loginForm.reset();
-        checkPendingUploadAndOpenModal();
-      } else {
-        showToast('Invalid email or password. Try a quick demo account.', 'danger');
+    if (!email || !password) {
+      showToast('Please enter your email and password.', 'warning');
+      return;
+    }
+
+    if (submitBtn) submitBtn.disabled = true;
+
+    try {
+      const authUser = await loginWithEmail(email, password);
+
+      // Resolve role and complete Admin MFA if required.
+const profile = await completeLoginWithMfa(authUser);
+
+if (!profile) return;
+
+setCurrentUser(profile);
+
+      setCurrentUser(profile);
+      showToast(`Welcome back, ${profile.name}!`, 'success');
+
+      const loginModalEl = document.getElementById('loginModal');
+
+      if (loginModalEl && typeof bootstrap !== 'undefined') {
+        bootstrap.Modal.getInstance(loginModalEl)?.hide();
       }
-    });
-  }
 
-  // Demo Login 1-Click Buttons
-  document.querySelectorAll('.demo-login-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const email = btn.getAttribute('data-email');
-      const users = getUsers();
-      const userMatch = users.find(u => u.email === email);
+      loginForm.reset();
+      checkPendingUploadAndOpenModal();
 
-      if (userMatch) {
-        setCurrentUser(userMatch);
-        showToast(`Signed in as ${userMatch.name} (${userMatch.role})`, 'success');
-
-        const loginModalEl = document.getElementById('loginModal');
-        if (loginModalEl && typeof bootstrap !== 'undefined') {
-          const modal = bootstrap.Modal.getInstance(loginModalEl);
-          if (modal) modal.hide();
-        }
-        checkPendingUploadAndOpenModal();
-      }
-    });
+    } catch (error) {
+      console.error('[Auth] Login failed:', error);
+      showToast(
+        'Login failed. Check your credentials and email verification.',
+        'danger'
+      );
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
   });
+}
+ // Disable legacy demo login buttons.
+document.querySelectorAll('.demo-login-btn').forEach(btn => {
+  btn.disabled = true;
+  btn.hidden = true;
+});
+  // Register Form Submission — Supabase Auth
+const registerForm = document.getElementById('register-form');
 
-  // Register Form Submission
-  const registerForm = document.getElementById('register-form');
-  if (registerForm) {
-    registerForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const name = (document.getElementById('regModalFullName')?.value || document.getElementById('regName')?.value || '').trim();
-      const studentId = (document.getElementById('regModalStudentId')?.value || '').trim();
-      const dept = (document.getElementById('regModalDept')?.value || document.getElementById('regDept')?.value || 'CSE').trim();
-      const email = (document.getElementById('regModalEmail')?.value || document.getElementById('regEmail')?.value || '').trim();
-      const password = document.getElementById('regModalPassword')?.value || document.getElementById('regPassword')?.value;
-      const confirmPassword = document.getElementById('regConfirmPassword')?.value;
+if (registerForm) {
+  registerForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
 
-      if (confirmPassword && password !== confirmPassword) {
-        showToast('Passwords do not match. Please recheck.', 'danger');
-        return;
-      }
+    const submitBtn = registerForm.querySelector('[type="submit"]');
 
-      if (!name || !email || !password) {
-        showToast('Please complete all required fields.', 'warning');
-        return;
-      }
+    const name = (document.getElementById('regModalFullName')?.value || document.getElementById('regName')?.value || '').trim();
+    const studentId = (document.getElementById('regModalStudentId')?.value || '').trim();
+    const dept = (document.getElementById('regModalDept')?.value || document.getElementById('regDept')?.value || 'CSE').trim();
+    const email = (document.getElementById('regModalEmail')?.value || document.getElementById('regEmail')?.value || '').trim();
+    const password = document.getElementById('regModalPassword')?.value || document.getElementById('regPassword')?.value;
+    const confirmPassword = document.getElementById('regConfirmPassword')?.value;
 
-      const users = getUsers();
-      if (users.some(u => u.email.toLowerCase() === email.toLowerCase())) {
-        showToast('An account with this email already exists. Please sign in.', 'warning');
-        return;
-      }
+    if (!name || !email || !password) {
+      showToast('Please complete all required fields.', 'warning');
+      return;
+    }
 
-      const avatar = selectedRegistrationAvatar || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(name)}`;
+    if (password !== confirmPassword) {
+      showToast('Passwords do not match.', 'danger');
+      return;
+    }
 
-      const newUser = {
-        id: studentId || ('usr_' + Date.now()),
+    if (password.length < 8) {
+      showToast('Password must be at least 8 characters.', 'warning');
+      return;
+    }
+
+    if (submitBtn) submitBtn.disabled = true;
+
+    try {
+      const result = await registerWithEmail({
         name,
+        studentId,
+        dept,
         email,
         password,
-        dept: dept || "Campus Media",
-        role: 'Student Creator',
-        avatar: avatar,
-        bio: `Member of ${dept} Dept. Campus media contributor.`,
-        gear: 'Digital SLR Camera'
-      };
+        avatar: selectedRegistrationAvatar || ''
+      });
 
-      users.push(newUser);
-      localStorage.setItem('campuslens_users', JSON.stringify(users));
-
-      setCurrentUser(newUser);
-      showToast(`🎉 Account created! Welcome to CampusLens, ${newUser.name}!`, 'success');
+      if (result.needsEmailConfirmation) {
+        showToast(
+          'Registration submitted! Check your email to verify your account.',
+          'success'
+        );
+      } else {
+        showToast('Registration successful!', 'success');
+      }
 
       const registerModalEl = document.getElementById('registerModal');
+
       if (registerModalEl && typeof bootstrap !== 'undefined') {
-        const modal = bootstrap.Modal.getInstance(registerModalEl) || new bootstrap.Modal(registerModalEl);
+        const modal = bootstrap.Modal.getInstance(registerModalEl);
         if (modal) modal.hide();
       }
-      registerForm.reset();
-      renderAuthState();
-      updateRealtimeStatsCounters();
-      checkPendingUploadAndOpenModal();
-    });
-  }
 
+      registerForm.reset();
+
+    } catch (error) {
+      console.error('[Auth] Registration failed:', error);
+      showToast(error.message || 'Registration failed.', 'danger');
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+}
   // Forgot Password Form Submission
   const forgotPassForm = document.getElementById('forgot-password-form');
   if (forgotPassForm) {
     forgotPassForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      const alertBox = document.getElementById('forgot-password-alert');
-      if (alertBox) {
-        alertBox.classList.remove('d-none');
-      }
-      showToast('Reset passcode dispatched to your email!', 'info');
+      showToast('Password recovery is not available yet.', 'warning');
     });
   }
 
@@ -1798,7 +2146,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
 
       normalizedImages.forEach((img) => {
-        const key = img.trim().toLowerCase();
+        const key = img.trim();
         if (key) uniqueImageUrls.add(key);
       });
     });
@@ -1806,31 +2154,31 @@ document.addEventListener('DOMContentLoaded', async () => {
     return uniqueImageUrls.size;
   }
 
+  function updateHomepageVoicesStatistic(data) {
+    homepageVoices = data ? data.voices.filter(voice => voice?.status === 'approved').length : null;
+    renderHomepageStatistic('stat-count-voices', homepageVoices);
+  }
+
+  function isUpcomingEvent(event) {
+    const status = getEventDynamicStatus(event);
+    return status === 'Upcoming' || status === 'Today';
+  }
+
   // Real-Time Statistics Calculation Engine
   function updateRealtimeStatsCounters() {
-    const approvedPublicMemories = getApprovedPublicMemories();
-    const totalMemoriesArchived = approvedPublicMemories.length;
-    const totalPhotosArchived = countApprovedMemoryPhotos(approvedPublicMemories);
+    const publishedMemories = adminMemoriesAvailable
+      ? cachedCloudMemories.filter(memory => memory?.status === 'approved')
+      : null;
+    renderHomepageStatistic('stat-count-photos', publishedMemories ? countApprovedMemoryPhotos(publishedMemories) : null);
+    renderHomepageStatistic('stat-count-memories', publishedMemories?.length ?? null);
+    renderHomepageStatistic('stat-count-events', homepageEvents?.filter(isUpcomingEvent).length ?? null);
+    renderHomepageStatistic('stat-count-voices', homepageVoices);
 
-    const allEvents = getAllEvents();
-    const upcomingEventsCount = allEvents.filter((evt) => {
-      const status = getEventDynamicStatus(evt);
-      return status === 'Upcoming' || status === 'Today';
-    }).length;
-
+    const totalMemoriesArchived = getApprovedPublicMemories().length;
+    const upcomingEventsCount = getAllEvents().filter(isUpcomingEvent).length;
     const approvedVoicesCount = (window.__VOICES_GLOBAL && Array.isArray(window.__VOICES_GLOBAL.voices))
       ? window.__VOICES_GLOBAL.voices.filter(v => v && String(v.status || '').toLowerCase() === 'approved').length
       : 0;
-
-    const photoEl = document.getElementById('stat-count-photos');
-    const memoryEl = document.getElementById('stat-count-memories');
-    const eventEl = document.getElementById('stat-count-events');
-    const voiceEl = document.getElementById('stat-count-voices');
-
-    if (photoEl) animateStatCounter(photoEl, totalPhotosArchived);
-    if (memoryEl) animateStatCounter(memoryEl, totalMemoriesArchived);
-    if (eventEl) animateStatCounter(eventEl, upcomingEventsCount);
-    if (voiceEl) animateStatCounter(voiceEl, approvedVoicesCount);
 
     const footerMemEl = document.getElementById('footer-stat-memories');
     const footerEventEl = document.getElementById('footer-stat-events');
@@ -1886,12 +2234,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (MULensData.SITE_CONFIG) {
       const badgeEl = document.querySelector('.hero-badge');
       if (badgeEl && MULensData.SITE_CONFIG.archiveBadge) {
-        badgeEl.innerHTML = `<i class="bi bi-stars"></i> ${MULensData.SITE_CONFIG.archiveBadge}`;
+        badgeEl.textContent = MULensData.SITE_CONFIG.archiveBadge;
       }
 
       const heroTitleEl = document.querySelector('.hero-title');
       if (heroTitleEl && MULensData.SITE_CONFIG.heroTitle && MULensData.SITE_CONFIG.heroHighlight) {
-        heroTitleEl.innerHTML = `${MULensData.SITE_CONFIG.heroTitle} <span class="text-gradient">${MULensData.SITE_CONFIG.heroHighlight}</span>`;
+        const highlight = document.createElement('em');
+        highlight.className = 'archive-hero-highlight';
+        highlight.textContent = MULensData.SITE_CONFIG.heroHighlight;
+        heroTitleEl.replaceChildren(MULensData.SITE_CONFIG.heroTitle + ' ', highlight);
       }
 
       const heroSubEl = document.querySelector('.hero-subtitle');
@@ -1907,7 +2258,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const quickTagsContainer = document.querySelector('.hero-quick-tags');
       if (quickTagsContainer && Array.isArray(MULensData.SITE_CONFIG.trendingTags)) {
         quickTagsContainer.innerHTML = `
-          <span class="text-white-50 extra-small font-heading me-1"><i class="bi bi-fire text-warning me-1"></i>Trending:</span>
+          <span>Trending</span>
           ${MULensData.SITE_CONFIG.trendingTags.map(tag => `
             <button type="button" class="quick-tag-btn" data-tag="${tag.tag}">${tag.label}</button>
           `).join('')}
@@ -1915,37 +2266,26 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     }
 
-    // B. Render Hero Background Slides
-    if (Array.isArray(MULensData.HERO_SLIDES) && MULensData.HERO_SLIDES.length > 0) {
-      const heroBgSlider = document.querySelector('.hero-bg-slider');
-      if (heroBgSlider) {
-        const existingSlides = heroBgSlider.querySelectorAll('.hero-bg-slide');
-        if (existingSlides.length !== MULensData.HERO_SLIDES.length) {
-          heroBgSlider.innerHTML = MULensData.HERO_SLIDES.map((slide, index) => `
-            <div class="hero-bg-slide ${index === 0 ? 'active' : ''}" style="background-image: url('${normalizeImgUrl(slide.imageUrl)}');"></div>
-          `).join('');
-        } else {
-          existingSlides.forEach((slideEl, idx) => {
-            const newUrl = normalizeImgUrl(MULensData.HERO_SLIDES[idx]?.imageUrl);
-            if (newUrl) {
-              slideEl.style.backgroundImage = `url('${newUrl}')`;
-            }
-          });
-        }
-      }
-    }
-
-    // C. Render Gallery Categories Filter Nav & Search Category Select Dropdown
+    // Render Gallery Categories Filter Nav & Search Category Select Dropdown
     const currentActiveFilter = document.querySelector('.filter-btn.active')?.getAttribute('data-filter') || 'all';
 
     if (Array.isArray(MULensData.GALLERY_CATEGORIES) && MULensData.GALLERY_CATEGORIES.length > 0) {
       const filterNav = document.querySelector('.filter-nav');
       if (filterNav) {
-        filterNav.innerHTML = MULensData.GALLERY_CATEGORIES.map((cat) => `
-          <button class="filter-btn ${cat.id === currentActiveFilter ? 'active' : ''}" data-filter="${cat.id}">
-            ${cat.iconClass ? `<i class="bi ${cat.iconClass} me-1"></i>` : ''}${cat.label}
-          </button>
-        `).join('');
+        const activeElement = document.activeElement;
+        const focusedFilter = filterNav.contains(activeElement) ? activeElement.dataset.filter : null;
+        filterNav.innerHTML = MULensData.GALLERY_CATEGORIES.map(cat => {
+          const active = cat.id === currentActiveFilter;
+          return `
+            <button type="button" class="filter-btn ${active ? 'active' : ''}" data-filter="${escapeMulensHtml(cat.id)}" aria-pressed="${active}">
+              ${cat.iconClass ? `<i class="bi ${escapeMulensHtml(cat.iconClass)} me-1" aria-hidden="true"></i>` : ''}${escapeMulensHtml(cat.label)}
+            </button>
+          `;
+        }).join('');
+        if (focusedFilter) {
+          [...filterNav.querySelectorAll('button')]
+            .find(button => button.dataset.filter === focusedFilter)?.focus({ preventScroll: true });
+        }
       }
 
       const searchSelect = document.getElementById('search-event');
@@ -1960,123 +2300,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     }
 
-    // D. Render Featured Campus Memories Masonry Grid
-    let allMemories = getAllMemoriesCombined();
-
-    // Public Gallery Filter: Only display approved memories (or default sample memories without status)
-    const publicMemories = allMemories.filter(m => !m.status || m.status === 'approved');
-
-    const masonryGrid = document.getElementById('gallery-masonry-grid');
-    if (masonryGrid) {
-      const activeFilterBtn = document.querySelector('.filter-btn.active');
-      const activeFilter = activeFilterBtn ? activeFilterBtn.getAttribute('data-filter') : 'all';
-      const searchInputVal = document.getElementById('hero-search-input')?.value.trim().toLowerCase();
-
-      let displayMemories = [];
-      if (searchInputVal) {
-        displayMemories = publicMemories.filter(m => {
-          const tagsStr = Array.isArray(m.tags) ? m.tags.join(' ') : '';
-          const haystack = `${m.title} ${m.category} ${m.badgeLabel} ${tagsStr} ${m.location} ${m.description}`.toLowerCase();
-          return haystack.includes(searchInputVal);
-        });
-      } else if (activeFilter && activeFilter !== 'all') {
-        const filterNorm = activeFilter.toLowerCase().replace(/_/g, ' ').replace(/\s+department$/i, '').trim();
-        displayMemories = publicMemories.filter(m => {
-          const catNorm = (m.category || '').toLowerCase().replace(/_/g, ' ').replace(/\s+department$/i, '').trim();
-          const badgeNorm = (m.badgeLabel || '').toLowerCase().replace(/_/g, ' ').replace(/\s+department$/i, '').trim();
-          const tagsNorm = Array.isArray(m.tags) ? m.tags.map(t => t.toLowerCase().replace(/_/g, ' ').replace(/\s+department$/i, '').trim()) : [];
-
-          return catNorm === filterNorm || 
-                 (catNorm.length > 0 && filterNorm.includes(catNorm)) ||
-                 (filterNorm.length > 0 && catNorm.includes(filterNorm)) ||
-                 badgeNorm === filterNorm ||
-                 (badgeNorm.length > 0 && filterNorm.includes(badgeNorm)) ||
-                 (filterNorm.length > 0 && badgeNorm.includes(filterNorm)) ||
-                 tagsNorm.includes(filterNorm);
-        });
-      } else {
-        displayMemories = publicMemories;
-      }
-
-      if (displayMemories.length === 0) {
-        masonryGrid.innerHTML = `
-          <div class="col-12 text-center py-5 w-100">
-            <div class="p-5 glass-panel rounded-4 text-center max-w-md mx-auto my-3 border border-dashed border-secondary border-opacity-25">
-              <i class="bi bi-images display-3 text-muted opacity-50 mb-3 d-block"></i>
-              <h5 class="fw-bold text-body mb-2">No Memories Found</h5>
-              <p class="text-muted extra-small mb-0">No uploaded memories match the selected category or search filter.</p>
-            </div>
-          </div>
-        `;
-      } else {
-        masonryGrid.innerHTML = displayMemories.map((mem, index) => {
-          const safeImg = normalizeImgUrl(mem.imageUrl);
-          const albumImgs = (Array.isArray(mem.albumImages) && mem.albumImages.length > 0) ? mem.albumImages : [safeImg];
-          const isAlbum = albumImgs.length > 1;
-          const albumJson = encodeURIComponent(JSON.stringify(albumImgs));
-
-          const tagsStr = Array.isArray(mem.tags) ? mem.tags.join(' ') : '';
-          const searchHaystack = `${mem.title} ${mem.category} ${mem.badgeLabel} ${tagsStr} ${mem.location} ${mem.description}`.toLowerCase();
-
-          const aspectInlineStyle = mem.aspectRatio ? `style="aspect-ratio: ${mem.aspectRatio};"` : '';
-          const aspectClass = mem.aspectRatio ? '' : (mem.aspectRatioClass || 'ratio-portrait-4-5');
-
-          return `
-          <div class="memory-item" data-category="${mem.category}" data-tag="${mem.category}" data-search="${searchHaystack}" data-aos="fade-up" data-aos-delay="${(index % 4) * 50 + 100}">
-            <div class="memory-card memory-card-trigger ${aspectClass} ${isAlbum ? 'album-card-stacked' : ''}" ${aspectInlineStyle}
-                 data-custom-uploaded="${mem.id && mem.id.startsWith('mem_custom_') ? 'true' : 'false'}"
-                 data-id="${mem.id}"
-                 data-title="${mem.title.replace(/"/g, '&quot;')}"
-                 data-img="${safeImg}"
-                 data-album="${albumJson}"
-                 data-author="${mem.author.name.replace(/"/g, '&quot;')}"
-                 data-author-role="${(mem.author.role || 'Contributor').replace(/"/g, '&quot;')}"
-                 data-author-avatar="${mem.author.avatarUrl}"
-                 data-location="${mem.location.replace(/"/g, '&quot;')}"
-                 data-date="${mem.date}"
-                 data-desc="${(mem.description || mem.title).replace(/"/g, '&quot;')}"
-                 data-tag="${mem.badgeLabel}">
-              <img src="${safeImg}" alt="${mem.title.replace(/"/g, '&quot;')}" class="memory-img" loading="lazy">
-              
-              <div class="memory-hover-overlay">
-                <div class="hover-top-bar d-flex justify-content-between align-items-center">
-                  <div class="d-flex align-items-center gap-1">
-                    <span class="hover-category-badge">${mem.badgeIcon ? `<i class="bi ${mem.badgeIcon} me-1"></i>` : ''}${mem.badgeLabel}</span>
-                    ${isAlbum ? `<span class="badge bg-warning text-dark border-0 fw-bold shadow-sm extra-small"><i class="bi bi-images me-1"></i>ALBUM (${albumImgs.length})</span>` : ''}
-                  </div>
-                  <div class="d-flex align-items-center gap-2">
-                    ${canDeleteMemory(mem) ? `
-                    <button class="btn btn-danger btn-xs px-2 py-1 rounded-pill delete-memory-trigger shadow-sm" data-id="${mem.id}" title="Delete Memory Album">
-                      <i class="bi bi-trash-fill"></i>
-                    </button>
-                    ` : ''}
-                    <button class="memory-like-btn like-btn-trigger" aria-label="Like photo">
-                      <i class="bi bi-heart"></i>
-                    </button>
-                  </div>
-                </div>
-                <div class="hover-bottom-info">
-                  <h3 class="hover-photo-title">${mem.title}</h3>
-                  <div class="hover-meta-row d-flex align-items-center justify-content-between">
-                    <div class="d-flex align-items-center gap-2">
-                      <img src="${mem.author.avatarUrl}" alt="${mem.author.name}" class="author-avatar">
-                      <div>
-                        <div class="author-name">${mem.author.name}</div>
-                        <div class="photo-location"><i class="bi bi-geo-alt-fill text-cyan me-1"></i>${mem.location}</div>
-                      </div>
-                    </div>
-                    <div class="photo-likes-pill">
-                      <i class="bi bi-heart-fill text-danger me-1"></i><span class="like-count">${mem.likesCount || 1}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        `;
-        }).join('');
-      }
-    }
+    renderPublicGallery();
 
     // Re-bind interactive events after grid DOM update
     renderProfileTabs();
@@ -2091,7 +2315,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Auto-adjust aspect ratio for uploaded or dynamic images to preserve exact natural photo ratio
     setTimeout(() => {
-      document.querySelectorAll('.memory-card-trigger').forEach(card => {
+      document.querySelectorAll('.memory-card-trigger:not(.gallery-memory-card)').forEach(card => {
         const img = card.querySelector('img.memory-img');
         if (img) {
           const applyNaturalRatio = () => {
@@ -2107,6 +2331,180 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
       });
     }, 50);
+  }
+
+  function getPublishedGalleryMemories() {
+    const deleted = new Set(JSON.parse(localStorage.getItem('campuslens_deleted_memories') || '[]').map(String));
+    if (!adminMemoriesAvailable) return [];
+    return cachedCloudMemories.filter(memory => memory?.status === 'approved' && !deleted.has(String(memory.id)));
+  }
+
+  function getGalleryAlbumImages(memory) {
+    const images = Array.isArray(memory.albumImages) ? memory.albumImages : [];
+    return images.map(src => safeMulensMediaUrl(normalizeImgUrl(src))).filter(Boolean);
+  }
+
+  function getGalleryCredit(memory) {
+    const name = typeof memory.author?.name === 'string' ? memory.author.name.trim() : '';
+    return name === 'Student Photographer' ? '' : name;
+  }
+
+  function syncGalleryControls() {
+    const user = getCurrentUser();
+    const favorites = new Set(getUserFavorites(user?.id).map(favorite => String(favorite.id)));
+    const memories = new Map(getPublishedGalleryMemories().map(memory => [String(memory.id), memory]));
+    document.querySelectorAll('#gallery-masonry-grid .gallery-memory-card').forEach(card => {
+      const favorite = card.querySelector('.gallery-favorite-btn');
+      const saved = favorites.has(card.dataset.id);
+      favorite.setAttribute('aria-pressed', String(saved));
+      favorite.querySelector('i').classList.toggle('bi-heart-fill', saved);
+      favorite.querySelector('i').classList.toggle('bi-heart', !saved);
+
+      const memory = memories.get(card.dataset.id);
+      card.querySelector('.delete-memory-trigger').hidden = !memory || !canDeleteMemory(memory);
+    });
+  }
+
+  function toggleGalleryFavorite(memory, cover) {
+    const user = getCurrentUser();
+    if (!user) {
+      const guestModal = document.getElementById('guestModal');
+      if (guestModal) window.bootstrap?.Modal.getOrCreateInstance(guestModal).show();
+      return;
+    }
+
+    const favorites = getUserFavorites(user.id);
+    const id = String(memory.id);
+    if (favorites.some(item => String(item.id) === id)) {
+      setUserFavorites(user.id, favorites.filter(item => String(item.id) !== id));
+      showToast('Removed from your Favorites.', 'info');
+      return;
+    }
+
+    setUserFavorites(user.id, [{
+      id,
+      title: memory.title,
+      img: cover,
+      author: getGalleryCredit(memory),
+      location: memory.location,
+      date: memory.date,
+      tag: memory.badgeLabel || memory.category
+    }, ...favorites]);
+    showToast('Saved to your Favorites!', 'success');
+  }
+
+  function renderPublicGallery() {
+    const grid = document.getElementById('gallery-masonry-grid');
+    const feedback = document.getElementById('gallery-feedback');
+    const activeFilter = document.querySelector('#featured-memories .filter-btn.active')?.dataset.filter || 'all';
+    const searchInputVal = document.getElementById('hero-search-input')?.value.trim().toLowerCase();
+    const publicMemories = getPublishedGalleryMemories();
+
+    let displayMemories = [];
+    if (searchInputVal) {
+      displayMemories = publicMemories.filter(m => {
+        const tagsStr = Array.isArray(m.tags) ? m.tags.join(' ') : '';
+        const haystack = `${m.title} ${m.category} ${m.badgeLabel} ${tagsStr} ${m.location} ${m.description} ${m.author?.name || ''}`.toLowerCase();
+        return haystack.includes(searchInputVal);
+      });
+    } else if (activeFilter && activeFilter !== 'all') {
+      const filterNorm = activeFilter.toLowerCase().replace(/_/g, ' ').replace(/\s+department$/i, '').trim();
+      displayMemories = publicMemories.filter(m => {
+        const catNorm = (m.category || '').toLowerCase().replace(/_/g, ' ').replace(/\s+department$/i, '').trim();
+        const badgeNorm = (m.badgeLabel || '').toLowerCase().replace(/_/g, ' ').replace(/\s+department$/i, '').trim();
+        const tagsNorm = Array.isArray(m.tags) ? m.tags.map(t => t.toLowerCase().replace(/_/g, ' ').replace(/\s+department$/i, '').trim()) : [];
+
+        return catNorm === filterNorm ||
+               (catNorm.length > 0 && filterNorm.includes(catNorm)) ||
+               (filterNorm.length > 0 && catNorm.includes(filterNorm)) ||
+               badgeNorm === filterNorm ||
+               (badgeNorm.length > 0 && filterNorm.includes(badgeNorm)) ||
+               (filterNorm.length > 0 && badgeNorm.includes(filterNorm)) ||
+               tagsNorm.includes(filterNorm);
+      });
+    } else {
+      displayMemories = publicMemories;
+    }
+
+    feedback.classList.toggle('visually-hidden', adminMemoriesAvailable);
+    feedback.textContent = adminMemoriesAvailable
+      ? `${displayMemories.length} ${displayMemories.length === 1 ? 'memory' : 'memories'} shown.`
+      : 'The campus archive is temporarily unavailable. Reload the page to try again.';
+    grid.setAttribute('aria-busy', 'false');
+
+    if (!displayMemories.length) {
+      grid.innerHTML = adminMemoriesAvailable ? `
+        <div class="gallery-empty-state">
+          <i class="bi bi-images" aria-hidden="true"></i>
+          <strong>${publicMemories.length ? 'No matching memories' : 'No published memories yet'}</strong>
+          <p>${publicMemories.length ? 'Try a different category or search term.' : 'Published campus memories will appear here.'}</p>
+        </div>
+      ` : '';
+      return;
+    }
+
+    const covers = displayMemories.map(memory => {
+      const album = getGalleryAlbumImages(memory);
+      const url = safeMulensMediaUrl(normalizeImgUrl(memory.imageUrl)) || safeMulensMediaUrl(album[0]);
+      return { url, album };
+    });
+    const html = displayMemories.map((memory, index) => {
+      const { url, album } = covers[index];
+      const title = escapeMulensHtml(memory.title);
+      const credit = getGalleryCredit(memory);
+      const category = escapeMulensHtml(memory.badgeLabel || memory.category);
+      const tags = Array.isArray(memory.tags) ? memory.tags.join(' ') : '';
+      const haystack = escapeMulensHtml(`${memory.title} ${memory.category} ${memory.badgeLabel} ${tags} ${memory.location} ${memory.description}`.toLowerCase());
+      const ratio = /^\d+(?:\.\d+)?(?:\s*\/\s*\d+(?:\.\d+)?)?$/.test(String(memory.aspectRatio || '').trim())
+        ? ` style="--gallery-ratio: ${escapeMulensHtml(memory.aspectRatio)}"`
+        : '';
+
+      return `
+        <div class="memory-item" data-category="${escapeMulensHtml(memory.category)}" data-search="${haystack}">
+          <article class="memory-card memory-card-trigger gallery-memory-card" data-id="${escapeMulensHtml(memory.id)}">
+            <button type="button" class="gallery-cover" aria-label="Open ${title}"${ratio}>
+              ${url ? `<img src="${escapeMulensHtml(url)}" alt="${title}" class="memory-img" loading="lazy" decoding="async">` : ''}
+              <span class="gallery-missing-image"${url ? ' hidden' : ''}><i class="bi bi-image" aria-hidden="true"></i> Image unavailable</span>
+            </button>
+            <div class="gallery-card-caption">
+              <div class="gallery-caption-text">
+                <p class="gallery-card-category">${category}</p>
+                <h3 class="gallery-card-title">${title}</h3>
+                ${credit ? `<p class="gallery-card-credit">${escapeMulensHtml(credit)}</p>` : ''}
+                ${album.length > 1 ? `<p class="gallery-album-count"><i class="bi bi-images" aria-hidden="true"></i>${album.length} photos</p>` : ''}
+              </div>
+              <div class="gallery-card-actions">
+                <button type="button" class="gallery-favorite-btn" aria-label="Favorite ${title}" aria-pressed="false">
+                  <i class="bi bi-heart" aria-hidden="true"></i>
+                </button>
+                <button type="button" class="delete-memory-trigger" aria-label="Delete ${title}" hidden>
+                  <i class="bi bi-trash" aria-hidden="true"></i>
+                </button>
+              </div>
+            </div>
+          </article>
+        </div>
+      `;
+    });
+    grid.innerHTML = html.join('');
+
+    grid.querySelectorAll('.gallery-memory-card').forEach((card, index) => {
+      card.querySelector('.gallery-favorite-btn').onclick = event => {
+        event.stopPropagation();
+        toggleGalleryFavorite(displayMemories[index], covers[index].url);
+      };
+      const image = card.querySelector('.memory-img');
+      if (image) {
+        const showFallback = () => {
+          image.hidden = true;
+          card.querySelector('.gallery-missing-image').hidden = false;
+        };
+        image.addEventListener('error', showFallback, { once: true });
+        if (image.complete && !image.naturalWidth) showFallback();
+      }
+    });
+
+    syncGalleryControls();
   }
 
   // --------------------------------------------------------------------------
@@ -2196,47 +2594,47 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       return `
         <div class="col-md-6 col-lg-3" data-aos="fade-up" data-aos-delay="${(idx % 4) * 100 + 100}">
-          <div class="campus-event-card shadow-sm h-100" data-event-id="${evt.id}">
+          <div class="campus-event-card shadow-sm h-100" data-event-id="${escapeMulensHtml(evt.id)}">
             <div class="event-banner-wrap">
-              <img src="${bannerImg}" alt="${evt.title.replace(/"/g, '&quot;')}" class="event-banner-img" loading="lazy">
+              <img src="${escapeMulensHtml(safeMulensMediaUrl(bannerImg))}" alt="${escapeMulensHtml(evt.title)}" class="event-banner-img" loading="lazy">
               <div class="event-banner-overlay"></div>
               <div class="event-floating-date">
-                <div class="date-day">${evt.day || '15'}</div>
-                <div class="date-month">${evt.month || 'MAY'}</div>
+                <div class="date-day">${escapeMulensHtml(evt.day || '15')}</div>
+                <div class="date-month">${escapeMulensHtml(evt.month || 'MAY')}</div>
               </div>
               <div class="event-floating-category">
-                <span class="badge rounded-pill ${catClass} border shadow-sm">${evt.category}</span>
+                <span class="badge rounded-pill ${escapeMulensHtml(catClass)} border shadow-sm">${escapeMulensHtml(evt.category)}</span>
               </div>
             </div>
 
             <div class="event-card-body">
               <div class="event-organizer-row">
-                <img src="${orgLogo}" alt="${evt.organizer.replace(/"/g, '&quot;')}" class="event-organizer-logo">
-                <span class="event-organizer-name text-truncate">${evt.organizer}</span>
+                <img src="${escapeMulensHtml(safeMulensMediaUrl(orgLogo))}" alt="${escapeMulensHtml(evt.organizer)}" class="event-organizer-logo">
+                <span class="event-organizer-name text-truncate">${escapeMulensHtml(evt.organizer)}</span>
               </div>
 
-              <h4 class="event-card-title mb-2" title="${evt.title.replace(/"/g, '&quot;')}">${evt.title}</h4>
+              <h4 class="event-card-title mb-2" title="${escapeMulensHtml(evt.title)}">${escapeMulensHtml(evt.title)}</h4>
 
               <div class="event-meta-list">
                 <div class="event-meta-item">
                   <i class="bi bi-geo-alt-fill"></i>
-                  <span class="text-truncate">${evt.location}</span>
+                  <span class="text-truncate">${escapeMulensHtml(evt.location)}</span>
                 </div>
                 <div class="event-meta-item">
                   <i class="bi bi-clock"></i>
-                  <span>${evt.time}</span>
+                  <span>${escapeMulensHtml(evt.time)}</span>
                 </div>
                 <div class="event-meta-item">
                   <i class="bi bi-people"></i>
-                  <span class="text-truncate">${evt.audience}</span>
+                  <span class="text-truncate">${escapeMulensHtml(evt.audience)}</span>
                 </div>
               </div>
 
               <div class="event-card-footer">
                 <div>
-                  <span class="badge bg-secondary-subtle text-secondary border extra-small">${evt.entryFee || 'Free Entry'}</span>
+                  <span class="badge bg-secondary-subtle text-secondary border extra-small">${escapeMulensHtml(evt.entryFee || 'Free Entry')}</span>
                 </div>
-                <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3 view-event-details-btn" data-event-id="${evt.id}">
+                <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3 view-event-details-btn" data-event-id="${escapeMulensHtml(evt.id)}">
                   <i class="bi bi-info-circle me-1"></i> View Details
                 </button>
               </div>
@@ -2316,48 +2714,48 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       return `
         <div class="col-md-6 col-lg-4">
-          <div class="campus-event-card shadow-sm h-100 ${isPast ? 'opacity-75' : ''}" data-event-id="${evt.id}">
+          <div class="campus-event-card shadow-sm h-100 ${isPast ? 'opacity-75' : ''}" data-event-id="${escapeMulensHtml(evt.id)}">
             <div class="event-banner-wrap">
-              <img src="${bannerImg}" alt="${evt.title.replace(/"/g, '&quot;')}" class="event-banner-img" loading="lazy">
+              <img src="${escapeMulensHtml(safeMulensMediaUrl(bannerImg))}" alt="${escapeMulensHtml(evt.title)}" class="event-banner-img" loading="lazy">
               <div class="event-banner-overlay"></div>
               <div class="event-floating-date">
-                <div class="date-day">${evt.day || '15'}</div>
-                <div class="date-month">${evt.month || 'MAY'}</div>
+                <div class="date-day">${escapeMulensHtml(evt.day || '15')}</div>
+                <div class="date-month">${escapeMulensHtml(evt.month || 'MAY')}</div>
               </div>
               <div class="event-floating-category d-flex gap-1">
-                <span class="badge rounded-pill ${catClass} border shadow-sm">${evt.category}</span>
+                <span class="badge rounded-pill ${escapeMulensHtml(catClass)} border shadow-sm">${escapeMulensHtml(evt.category)}</span>
                 ${isPast ? '<span class="badge rounded-pill bg-dark text-white border shadow-sm">Past</span>' : (status === 'Today' ? '<span class="badge rounded-pill bg-danger text-white border shadow-sm">Today</span>' : '')}
               </div>
             </div>
 
             <div class="event-card-body">
               <div class="event-organizer-row">
-                <img src="${orgLogo}" alt="${evt.organizer.replace(/"/g, '&quot;')}" class="event-organizer-logo">
-                <span class="event-organizer-name text-truncate">${evt.organizer}</span>
+                <img src="${escapeMulensHtml(safeMulensMediaUrl(orgLogo))}" alt="${escapeMulensHtml(evt.organizer)}" class="event-organizer-logo">
+                <span class="event-organizer-name text-truncate">${escapeMulensHtml(evt.organizer)}</span>
               </div>
 
-              <h4 class="event-card-title mb-2" title="${evt.title.replace(/"/g, '&quot;')}">${evt.title}</h4>
+              <h4 class="event-card-title mb-2" title="${escapeMulensHtml(evt.title)}">${escapeMulensHtml(evt.title)}</h4>
 
               <div class="event-meta-list">
                 <div class="event-meta-item">
                   <i class="bi bi-geo-alt-fill"></i>
-                  <span class="text-truncate">${evt.location}</span>
+                  <span class="text-truncate">${escapeMulensHtml(evt.location)}</span>
                 </div>
                 <div class="event-meta-item">
                   <i class="bi bi-clock"></i>
-                  <span>${evt.time}</span>
+                  <span>${escapeMulensHtml(evt.time)}</span>
                 </div>
                 <div class="event-meta-item">
                   <i class="bi bi-people"></i>
-                  <span class="text-truncate">${evt.audience}</span>
+                  <span class="text-truncate">${escapeMulensHtml(evt.audience)}</span>
                 </div>
               </div>
 
               <div class="event-card-footer">
                 <div>
-                  <span class="badge bg-secondary-subtle text-secondary border extra-small">${evt.entryFee || 'Free Entry'}</span>
+                  <span class="badge bg-secondary-subtle text-secondary border extra-small">${escapeMulensHtml(evt.entryFee || 'Free Entry')}</span>
                 </div>
-                <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3 view-event-details-btn" data-event-id="${evt.id}">
+                <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3 view-event-details-btn" data-event-id="${escapeMulensHtml(evt.id)}">
                   <i class="bi bi-info-circle me-1"></i> View Details
                 </button>
               </div>
@@ -2426,7 +2824,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (orgLogoEl) orgLogoEl.src = evt.organizerLogo ? normalizeImgUrl(evt.organizerLogo) : 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?q=80&w=150&auto=format&fit=crop';
     if (orgNameEl) orgNameEl.innerText = evt.organizer;
     if (orgRoleEl) orgRoleEl.innerText = evt.organizerRole || 'Official University Club & Chapter';
-    if (orgSubEl) orgSubEl.innerHTML = `<i class="bi bi-people me-1"></i> Organized by ${evt.organizer}`;
+    if (orgSubEl) orgSubEl.innerHTML = `<i class="bi bi-people me-1"></i> Organized by ${escapeMulensHtml(evt.organizer)}`;
     if (dateEl) dateEl.innerText = `${evt.date}${evt.year ? `, ${evt.year}` : ''}`;
     if (timeEl) timeEl.innerText = evt.time;
     if (locEl) locEl.innerText = `${evt.location}${evt.venueDetail ? ` (${evt.venueDetail})` : ''}`;
@@ -2442,7 +2840,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         highlightsList.innerHTML = evt.highlights.map(h => `
           <li class="d-flex align-items-start gap-2 small text-muted">
             <i class="bi bi-check-circle-fill text-success flex-shrink-0 mt-1"></i>
-            <span>${h}</span>
+            <span>${escapeMulensHtml(h)}</span>
           </li>
         `).join('');
       } else {
@@ -2463,10 +2861,15 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!currentlySelectedEvent) return;
         const currentUser = getCurrentUser();
         const studentName = currentUser ? currentUser.name : 'Student';
-        
+
         if (currentlySelectedEvent.registrationUrl && currentlySelectedEvent.registrationUrl.startsWith('http') && !currentlySelectedEvent.registrationUrl.includes('google.com')) {
           showToast(`Opening registration portal for ${currentlySelectedEvent.title}...`, 'info');
-          window.open(currentlySelectedEvent.registrationUrl, '_blank');
+          const registrationUrl = safeMulensMediaUrl(currentlySelectedEvent.registrationUrl);
+          if (!/^https?:\/\//i.test(registrationUrl)) {
+            showToast('Invalid registration URL.', 'warning');
+            return;
+          }
+          window.open(registrationUrl, '_blank', 'noopener,noreferrer');
         } else {
           showToast(`Seat Confirmed for ${studentName}! Registration details recorded for ${currentlySelectedEvent.title}.`, 'success');
           const modalEl = document.getElementById('eventDetailsModal');
@@ -2566,11 +2969,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       else upcomingCount++;
     });
 
-    if (countBadge) countBadge.innerText = `${totalCount} Events`;
-    if (filterAllCount) filterAllCount.innerText = totalCount;
-    if (filterUpcomingCount) filterUpcomingCount.innerText = upcomingCount;
-    if (filterTodayCount) filterTodayCount.innerText = todayCount;
-    if (filterPastCount) filterPastCount.innerText = pastCount;
+    if (countBadge) countBadge.innerText = adminEventsAvailable ? totalCount : '—';
+    renderAdminMetric('events', adminEventsAvailable ? totalCount : null);
+    if (filterAllCount) filterAllCount.innerText = adminEventsAvailable ? totalCount : '—';
+    if (filterUpcomingCount) filterUpcomingCount.innerText = adminEventsAvailable ? upcomingCount : '—';
+    if (filterTodayCount) filterTodayCount.innerText = adminEventsAvailable ? todayCount : '—';
+    if (filterPastCount) filterPastCount.innerText = adminEventsAvailable ? pastCount : '—';
 
     let displayList = eventsList.filter(evt => {
       const st = getEventDynamicStatus(evt);
@@ -2591,8 +2995,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         <tr>
           <td colspan="7" class="text-center py-5 text-muted">
             <i class="bi bi-calendar-x display-6 d-block mb-2 text-secondary opacity-50"></i>
-            <span class="fw-semibold">No campus events found</span>
-            <p class="extra-small mb-0 text-muted">Click "+ Add New Event" above to create your first event.</p>
+            <span class="fw-semibold">${adminEventsAvailable ? 'No campus events found' : 'Campus events are unavailable'}</span>
+            <p class="extra-small mb-0 text-muted">${adminEventsAvailable ? 'No events match the current view.' : 'Reload the page to try again.'}</p>
           </td>
         </tr>
       `;
@@ -2613,27 +3017,27 @@ document.addEventListener('DOMContentLoaded', async () => {
       return `
         <tr>
           <td>
-            <img src="${bannerImg}" alt="${evt.title.replace(/"/g, '&quot;')}" class="rounded border shadow-sm" style="width: 58px; height: 42px; object-fit: cover;">
+            <img src="${escapeMulensHtml(safeMulensMediaUrl(bannerImg))}" alt="${escapeMulensHtml(evt.title)}" class="rounded border shadow-sm" style="width: 58px; height: 42px; object-fit: cover;">
           </td>
           <td>
-            <div class="fw-bold text-truncate" style="max-width: 200px;">${evt.title}</div>
+            <div class="fw-bold text-truncate" style="max-width: 200px;">${escapeMulensHtml(evt.title)}</div>
             <div class="d-flex align-items-center gap-1 mt-1">
-              <span class="badge bg-primary-subtle text-primary extra-small">${evt.category}</span>
-              <span class="text-muted extra-small text-truncate" style="max-width: 140px;">${evt.audience}</span>
+              <span class="badge bg-primary-subtle text-primary extra-small">${escapeMulensHtml(evt.category)}</span>
+              <span class="text-muted extra-small text-truncate" style="max-width: 140px;">${escapeMulensHtml(evt.audience)}</span>
             </div>
           </td>
           <td>
-            <div class="fw-semibold text-truncate" style="max-width: 130px;">${evt.date}${evt.year ? `, ${evt.year}` : ''}</div>
-            <div class="text-muted extra-small"><i class="bi bi-clock me-1"></i>${evt.time}</div>
+            <div class="fw-semibold text-truncate" style="max-width: 130px;">${escapeMulensHtml(evt.date)}${evt.year ? `, ${escapeMulensHtml(evt.year)}` : ''}</div>
+            <div class="text-muted extra-small"><i class="bi bi-clock me-1"></i>${escapeMulensHtml(evt.time)}</div>
           </td>
           <td>
-            <div class="text-truncate" style="max-width: 140px;"><i class="bi bi-geo-alt-fill text-danger me-1"></i>${evt.location}</div>
-            <div class="text-muted extra-small text-truncate" style="max-width: 140px;">${evt.venueDetail || ''}</div>
+            <div class="text-truncate" style="max-width: 140px;"><i class="bi bi-geo-alt-fill text-danger me-1"></i>${escapeMulensHtml(evt.location)}</div>
+            <div class="text-muted extra-small text-truncate" style="max-width: 140px;">${escapeMulensHtml(evt.venueDetail || '')}</div>
           </td>
           <td>
             <div class="d-flex align-items-center gap-2">
-              <img src="${orgLogo}" alt="${evt.organizer}" class="rounded-circle border" style="width: 22px; height: 22px; object-fit: cover;">
-              <span class="fw-semibold text-truncate extra-small" style="max-width: 110px;">${evt.organizer}</span>
+              <img src="${escapeMulensHtml(safeMulensMediaUrl(orgLogo))}" alt="${escapeMulensHtml(evt.organizer)}" class="rounded-circle border" style="width: 22px; height: 22px; object-fit: cover;">
+              <span class="fw-semibold text-truncate extra-small" style="max-width: 110px;">${escapeMulensHtml(evt.organizer)}</span>
             </div>
           </td>
           <td>
@@ -2641,13 +3045,13 @@ document.addEventListener('DOMContentLoaded', async () => {
           </td>
           <td class="text-end">
             <div class="btn-group btn-group-sm">
-              <button type="button" class="btn btn-outline-info btn-xs preview-admin-event-btn" data-id="${evt.id}" title="Preview Event Modal">
+              <button type="button" class="btn btn-outline-info btn-xs preview-admin-event-btn" data-id="${escapeMulensHtml(evt.id)}" title="Preview Event Modal" aria-label="Preview Event Modal">
                 <i class="bi bi-eye-fill"></i>
               </button>
-              <button type="button" class="btn btn-outline-primary btn-xs edit-admin-event-btn" data-id="${evt.id}" title="Edit Event Details">
+              <button type="button" class="btn btn-outline-primary btn-xs edit-admin-event-btn" data-id="${escapeMulensHtml(evt.id)}" title="Edit Event Details" aria-label="Edit Event Details">
                 <i class="bi bi-pencil-fill"></i>
               </button>
-              <button type="button" class="btn btn-outline-danger btn-xs delete-admin-event-btn" data-id="${evt.id}" title="Delete Event">
+              <button type="button" class="btn btn-outline-danger btn-xs delete-admin-event-btn" data-id="${escapeMulensHtml(evt.id)}" title="Delete Event" aria-label="Delete Event">
                 <i class="bi bi-trash-fill"></i>
               </button>
             </div>
@@ -2680,8 +3084,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
       if (!resp.ok) {
         if (resp.status === 401) {
-          sessionStorage.removeItem('mulens_admin_secret');
-          showToast('Admin verification failed. Please verify again.', 'danger');
+          showToast('Your session is invalid or expired. Please sign in again.', 'danger');
           return false;
         }
         if (resp.status === 404) {
@@ -2708,20 +3111,18 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!evt) return;
 
         showCustomDeleteModal(async () => {
-          const adminSecret = await ensureAdminSecret();
-          if (!adminSecret) return;
 
           showToast(`Deleting event "${evt.title}"...`, 'info');
           const resp = await manageEventOnServer({
             action: 'delete',
             eventId: evt.id,
-            adminSecret
           });
 
           if (!handleEventActionResponse(resp, 'Failed to delete event')) {
             return;
           }
 
+          adminEventsAvailable = Array.isArray(resp.body.events);
           window.__EVENTS_GLOBAL = resp.body.events || [];
           renderUpcomingEvents();
           renderAllEventsModal();
@@ -2794,8 +3195,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
       if (!resp.ok) {
         if (resp.status === 401) {
-          sessionStorage.removeItem('mulens_admin_secret');
-          showToast('Admin verification failed. Please verify again.', 'danger');
+          showToast('Your session is invalid or expired. Please sign in again.', 'danger');
           return false;
         }
         if (resp.status === 404) {
@@ -2851,19 +3251,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (resetBtn) {
       resetBtn.onclick = async () => {
         showCustomDeleteModal(async () => {
-          const adminSecret = await ensureAdminSecret();
-          if (!adminSecret) return;
 
           showToast('Resetting campus events to initial default schedule...', 'info');
           const resp = await manageEventOnServer({
             action: 'reset',
-            adminSecret
           });
 
           if (!handleEventActionResponse(resp, 'Failed to reset events')) {
             return;
           }
 
+          adminEventsAvailable = Array.isArray(resp.body.events);
           window.__EVENTS_GLOBAL = resp.body.events || [];
           renderUpcomingEvents();
           renderAllEventsModal();
@@ -2958,21 +3356,19 @@ document.addEventListener('DOMContentLoaded', async () => {
           highlights
         };
 
-        const adminSecret = await ensureAdminSecret();
-        if (!adminSecret) return;
 
         showToast(isEdit ? `Updating event "${title}"...` : `Creating event "${title}"...`, 'info');
 
         const resp = await manageEventOnServer({
           action: isEdit ? 'update' : 'create',
           event: eventObj,
-          adminSecret
         });
 
         if (!handleEventActionResponse(resp, isEdit ? 'Failed to update event' : 'Failed to create event')) {
           return;
         }
 
+        adminEventsAvailable = Array.isArray(resp.body.events);
         window.__EVENTS_GLOBAL = resp.body.events || [];
 
         const modalEl = document.getElementById('adminEventModal');
@@ -3005,6 +3401,20 @@ document.addEventListener('DOMContentLoaded', async () => {
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#039;');
+  }
+
+  async function fetchVoicesForCurrentUser() {
+    const user = getCurrentUser();
+    const admin = isAdminUser(user);
+    const result = await fetchAllCampusVoices(admin);
+
+    if (getCurrentUser()?.id !== user?.id ||
+        isAdminUser(getCurrentUser()) !== admin) {
+      return null;
+    }
+
+    if (!admin) updateHomepageVoicesStatistic(result);
+    return result;
   }
 
   function getAllCampusVoices() {
@@ -3047,8 +3457,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       return true;
     }
     if (resp && resp.status === 401) {
-      sessionStorage.removeItem('mulens_admin_secret');
-      showToast('Admin verification failed. Invalid or missing admin secret.', 'danger');
+      showToast('Your session is invalid or expired. Please sign in again.', 'danger');
       return false;
     }
     const errorMsg = (resp && resp.body && resp.body.error) || (resp && resp.error) || defaultMsg;
@@ -3138,14 +3547,14 @@ document.addEventListener('DOMContentLoaded', async () => {
               </div>
               <div class="d-flex align-items-center justify-content-between pt-3 border-top mt-2">
                 <div class="d-flex align-items-center gap-3">
-                  <img src="${avatarUrl}" class="voice-avatar rounded-circle" alt="${authorName}" style="width: 44px; height: 44px; object-fit: cover;">
+                  <img src="${escapeMulensHtml(safeMulensMediaUrl(avatarUrl))}" class="voice-avatar rounded-circle" alt="${authorName}" style="width: 44px; height: 44px; object-fit: cover;">
                   <div>
                     <div class="fw-bold small ${isAnon ? 'fst-italic text-muted' : ''}">${authorName}</div>
                     <div class="text-muted extra-small">${deptBatch}</div>
                   </div>
                 </div>
                 <div class="text-muted extra-small">
-                  <i class="bi bi-clock me-1"></i>${dateStr}
+                  <i class="bi bi-clock me-1"></i>${escapeMulensHtml(dateStr)}
                 </div>
               </div>
             </div>
@@ -3161,7 +3570,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 ${safeEscapeHtml(v.category || 'Campus Memory')}
               </span>
               <span class="text-muted extra-small">
-                <i class="bi bi-clock me-1"></i>${dateStr}
+                <i class="bi bi-clock me-1"></i>${escapeMulensHtml(dateStr)}
               </span>
             </div>
             <div class="voice-quote-text mb-3" style="font-size: 0.95rem; line-height: 1.6;">
@@ -3169,7 +3578,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             </div>
           </div>
           <div class="d-flex align-items-center gap-3 pt-3 border-top mt-auto">
-            <img src="${avatarUrl}" class="voice-avatar rounded-circle" alt="${authorName}" style="width: 36px; height: 36px; object-fit: cover;">
+            <img src="${escapeMulensHtml(safeMulensMediaUrl(avatarUrl))}" class="voice-avatar rounded-circle" alt="${authorName}" style="width: 36px; height: 36px; object-fit: cover;">
             <div>
               <div class="fw-bold extra-small ${isAnon ? 'fst-italic text-muted' : ''}">${authorName}</div>
               <div class="text-muted extra-small" style="font-size: 0.72rem;">${deptBatch}</div>
@@ -3258,14 +3667,14 @@ document.addEventListener('DOMContentLoaded', async () => {
             </div>
             <div class="d-flex align-items-center justify-content-between pt-3 border-top mt-auto">
               <div class="d-flex align-items-center gap-2">
-                <img src="${avatarUrl}" class="voice-avatar rounded-circle" alt="${authorName}" style="width: 34px; height: 34px; object-fit: cover;">
+                <img src="${escapeMulensHtml(safeMulensMediaUrl(avatarUrl))}" class="voice-avatar rounded-circle" alt="${authorName}" style="width: 34px; height: 34px; object-fit: cover;">
                 <div class="text-truncate" style="max-width: 140px;">
                   <div class="fw-bold extra-small text-truncate ${isAnon ? 'fst-italic text-muted' : ''}">${authorName}</div>
                   <div class="text-muted extra-small text-truncate" style="font-size: 0.7rem;">${deptBatch}</div>
                 </div>
               </div>
               <div class="text-muted extra-small" style="font-size: 0.7rem;">
-                ${dateStr}
+                ${escapeMulensHtml(dateStr)}
               </div>
             </div>
           </div>
@@ -3280,8 +3689,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     const emptyState = document.getElementById('admin-voices-empty-state');
     if (!tableBody) return;
 
-    const allVoices = getAllCampusVoices();
-    const featuredId = getFeaturedVoiceId();
+    const ready = adminVoicesState === 'available';
+    const allVoices = ready ? getAllCampusVoices() : [];
+    const featuredId = ready ? getFeaturedVoiceId() : null;
+    document.getElementById('admin-voices-source-notice')?.classList.toggle('d-none', adminVoicesState !== 'unavailable');
 
     const pendingCount = allVoices.filter(v => v.status === 'pending').length;
     const approvedCount = allVoices.filter(v => v.status === 'approved').length;
@@ -3293,11 +3704,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     const filterApprovedCount = document.getElementById('admin-voices-filter-approved-count');
     const filterRejectedCount = document.getElementById('admin-voices-filter-rejected-count');
 
-    if (countBadge) countBadge.innerText = pendingCount > 0 ? `${pendingCount} Pending` : allVoices.length;
-    if (filterAllCount) filterAllCount.innerText = allVoices.length;
-    if (filterPendingCount) filterPendingCount.innerText = pendingCount;
-    if (filterApprovedCount) filterApprovedCount.innerText = approvedCount;
-    if (filterRejectedCount) filterRejectedCount.innerText = rejectedCount;
+    renderAdminMetric('voices', ready ? pendingCount : null, adminVoicesState);
+    if (countBadge) countBadge.innerText = ready ? pendingCount : '—';
+    if (filterAllCount) filterAllCount.innerText = ready ? allVoices.length : '—';
+    if (filterPendingCount) filterPendingCount.innerText = ready ? pendingCount : '—';
+    if (filterApprovedCount) filterApprovedCount.innerText = ready ? approvedCount : '—';
+    if (filterRejectedCount) filterRejectedCount.innerText = ready ? rejectedCount : '—';
 
     let filtered = allVoices;
     if (adminVoicesFilter && adminVoicesFilter !== 'all') {
@@ -3314,7 +3726,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (filtered.length === 0) {
       tableBody.innerHTML = '';
-      if (emptyState) emptyState.classList.remove('d-none');
+      if (emptyState) emptyState.classList.toggle('d-none', !ready);
       return;
     }
 
@@ -3337,7 +3749,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
 
       return `
-        <tr data-voice-id="${v.id}">
+        <tr data-voice-id="${escapeMulensHtml(v.id)}">
           <td>
             <span class="voice-category-badge ${badgeClass}">${safeEscapeHtml(v.category || 'Memory')}</span>
           </td>
@@ -3359,29 +3771,29 @@ document.addEventListener('DOMContentLoaded', async () => {
             ${statusBadge}
           </td>
           <td>
-            <span class="text-muted extra-small">${dateStr}</span>
+            <span class="text-muted extra-small">${escapeMulensHtml(dateStr)}</span>
           </td>
           <td class="text-end">
             <div class="btn-group btn-group-sm">
-              <button type="button" class="btn btn-outline-info btn-xs admin-voice-view-btn" data-id="${v.id}" title="View Details">
+              <button type="button" class="btn btn-outline-info btn-xs admin-voice-view-btn" data-id="${escapeMulensHtml(v.id)}" title="View Details" aria-label="View Details">
                 <i class="bi bi-eye-fill"></i>
               </button>
               ${v.status !== 'approved' ? `
-                <button type="button" class="btn btn-outline-success btn-xs admin-voice-approve-btn" data-id="${v.id}" title="Approve & Publish">
+                <button type="button" class="btn btn-outline-success btn-xs admin-voice-approve-btn" data-id="${escapeMulensHtml(v.id)}" title="Approve & Publish">
                   <i class="bi bi-check-lg"></i> Approve
                 </button>
               ` : ''}
               ${v.status !== 'rejected' ? `
-                <button type="button" class="btn btn-outline-warning btn-xs admin-voice-reject-btn" data-id="${v.id}" title="Reject Submission">
+                <button type="button" class="btn btn-outline-warning btn-xs admin-voice-reject-btn" data-id="${escapeMulensHtml(v.id)}" title="Reject Submission">
                   <i class="bi bi-x-lg"></i> Reject
                 </button>
               ` : ''}
               ${v.status === 'approved' ? `
-                <button type="button" class="btn ${isFeatured ? 'btn-warning' : 'btn-outline-primary'} btn-xs admin-voice-feature-btn" data-id="${v.id}" title="${isFeatured ? 'Remove as Featured Voice' : 'Set as Featured Voice'}">
+                <button type="button" class="btn ${isFeatured ? 'btn-warning' : 'btn-outline-primary'} btn-xs admin-voice-feature-btn" data-id="${escapeMulensHtml(v.id)}" title="${isFeatured ? 'Remove as Featured Voice' : 'Set as Featured Voice'}">
                   <i class="bi bi-star-fill"></i> ${isFeatured ? 'Featured' : 'Feature'}
                 </button>
               ` : ''}
-              <button type="button" class="btn btn-outline-danger btn-xs admin-voice-delete-btn" data-id="${v.id}" title="Delete Voice">
+              <button type="button" class="btn btn-outline-danger btn-xs admin-voice-delete-btn" data-id="${escapeMulensHtml(v.id)}" title="Delete Voice" aria-label="Delete Voice">
                 <i class="bi bi-trash-fill"></i>
               </button>
             </div>
@@ -3408,7 +3820,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const dateEl = document.getElementById('admin-view-voice-date');
         const actionsEl = document.getElementById('admin-view-voice-actions');
 
-        if (idEl) idEl.innerText = `ID: ${voice.id}`;
+        if (idEl) idEl.innerText = `ID: ${escapeMulensHtml(voice.id)}`;
         if (catEl) {
           catEl.className = `voice-category-badge ${getVoiceCategoryBadgeClass(voice.category)}`;
           catEl.innerText = voice.category || 'Campus Memory';
@@ -3428,12 +3840,12 @@ document.addEventListener('DOMContentLoaded', async () => {
           actionsEl.innerHTML = `
             <button type="button" class="btn btn-secondary btn-sm px-4 rounded-pill" data-bs-dismiss="modal">Close</button>
             ${voice.status !== 'approved' ? `
-              <button type="button" class="btn btn-success btn-sm px-4 rounded-pill fw-bold" id="modal-approve-voice-btn" data-id="${voice.id}">
+              <button type="button" class="btn btn-success btn-sm px-4 rounded-pill fw-bold" id="modal-approve-voice-btn" data-id="${escapeMulensHtml(voice.id)}">
                 <i class="bi bi-check-circle-fill me-1"></i> Approve & Publish
               </button>
             ` : ''}
             ${voice.status !== 'rejected' ? `
-              <button type="button" class="btn btn-warning btn-sm px-4 rounded-pill fw-bold" id="modal-reject-voice-btn" data-id="${voice.id}">
+              <button type="button" class="btn btn-warning btn-sm px-4 rounded-pill fw-bold" id="modal-reject-voice-btn" data-id="${escapeMulensHtml(voice.id)}">
                 <i class="bi bi-x-circle-fill me-1"></i> Reject
               </button>
             ` : ''}
@@ -3515,22 +3927,20 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   async function executeAdminVoiceAction(action, voiceId) {
-    const adminSecret = await ensureAdminSecret();
-    if (!adminSecret) return;
 
     showToast(`Processing voice ${action}...`, 'info');
 
     const resp = await manageVoiceOnServer({
       action,
       voiceId,
-      adminSecret
     });
 
     if (!handleVoiceActionResponse(resp, `Failed to ${action} voice submission`)) {
       return;
     }
 
-    if (resp.body && Array.isArray(resp.body.voices)) {
+    if (isAdminUser(getCurrentUser()) && resp.body && Array.isArray(resp.body.voices)) {
+      adminVoicesState = 'available';
       window.__VOICES_GLOBAL = {
         voices: resp.body.voices,
         featuredVoiceId: resp.body.featuredVoiceId || null
@@ -3646,8 +4056,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             // Refresh authoritative global voices from storage immediately
             try {
-              const freshVoices = await fetchAllCampusVoices();
+              const freshVoices = await fetchVoicesForCurrentUser();
               if (freshVoices && Array.isArray(freshVoices.voices)) {
+                if (isAdminUser(getCurrentUser())) adminVoicesState = 'available';
                 window.__VOICES_GLOBAL = {
                   voices: freshVoices.voices,
                   featuredVoiceId: freshVoices.featuredVoiceId || null
@@ -3761,10 +4172,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     const refreshBtn = document.getElementById('admin-refresh-voices-btn');
     if (refreshBtn) {
       refreshBtn.onclick = async () => {
+        if (!isAdminUser(getCurrentUser())) return;
+        const admin = getCurrentUser();
+        adminVoicesState = 'loading';
+        renderAdminVoicesManager();
         showToast('Refreshing Campus Voices from server...', 'info');
         try {
-          const freshData = await fetchAllCampusVoices();
+          const freshData = await fetchVoicesForCurrentUser();
+          if (getCurrentUser() !== admin) return;
           if (freshData && Array.isArray(freshData.voices)) {
+            adminVoicesState = 'available';
             window.__VOICES_GLOBAL = {
               voices: freshData.voices,
               featuredVoiceId: freshData.featuredVoiceId || null
@@ -3777,19 +4194,20 @@ document.addEventListener('DOMContentLoaded', async () => {
           }
         } catch (e) {}
 
-        const adminSecret = await ensureAdminSecret();
-        if (!adminSecret) return;
 
         const resp = await manageVoiceOnServer({
           action: 'get_admin',
-          adminSecret
         });
 
+        if (getCurrentUser() !== admin) return;
         if (!handleVoiceActionResponse(resp, 'Failed to fetch admin voices')) {
+          adminVoicesState = 'unavailable';
+          renderAdminVoicesManager();
           return;
         }
 
-        if (resp.body && Array.isArray(resp.body.voices)) {
+        adminVoicesState = Array.isArray(resp.body.voices) ? 'available' : 'unavailable';
+        if (adminVoicesState === 'available') {
           window.__VOICES_GLOBAL = {
             voices: resp.body.voices,
             featuredVoiceId: resp.body.featuredVoiceId || null
@@ -3820,19 +4238,19 @@ document.addEventListener('DOMContentLoaded', async () => {
       <div class="row g-0 align-items-center">
         <div class="col-lg-7">
           <div class="potw-img-wrapper position-relative overflow-hidden">
-            <span class="potw-badge"><i class="bi bi-award-fill me-1"></i> ${potw.badgeLabel || 'Winner • Photo Of The Week'}</span>
-            <img src="${normalizeImgUrl(potw.imageUrl)}" alt="${potw.title}" class="potw-img w-100 object-fit-cover" style="max-height: 480px;" loading="lazy">
+            <span class="potw-badge"><i class="bi bi-award-fill me-1"></i> ${escapeMulensHtml(potw.badgeLabel || 'Winner • Photo Of The Week')}</span>
+            <img src="${escapeMulensHtml(safeMulensMediaUrl(normalizeImgUrl(potw.imageUrl)))}" alt="${escapeMulensHtml(potw.title)}" class="potw-img w-100 object-fit-cover" style="max-height: 480px;" loading="lazy">
           </div>
         </div>
         <div class="col-lg-5 p-4 p-lg-5">
           <div class="d-flex align-items-center gap-2 mb-3 text-muted small">
-            <span><i class="bi bi-geo-alt-fill text-danger me-1"></i> ${potw.location || 'Campus Quad'}</span>
+            <span><i class="bi bi-geo-alt-fill text-danger me-1"></i> ${escapeMulensHtml(potw.location || 'Campus Quad')}</span>
             <span>•</span>
-            <span><i class="bi bi-clock me-1"></i> ${potw.date || 'Weekly Spotlight'}</span>
+            <span><i class="bi bi-clock me-1"></i> ${escapeMulensHtml(potw.date || 'Weekly Spotlight')}</span>
           </div>
-          <h3 class="font-heading fs-2 mb-3">${potw.title}</h3>
+          <h3 class="font-heading fs-2 mb-3">${escapeMulensHtml(potw.title)}</h3>
           <p class="text-muted mb-4 font-serif fst-italic">
-            "${potw.description}"
+            "${escapeMulensHtml(potw.description)}"
           </p>
 
           <div class="bg-body-secondary p-3 rounded-3 mb-4 d-flex align-items-center justify-content-between flex-wrap gap-2 text-muted extra-small">
@@ -3844,10 +4262,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
           <div class="d-flex align-items-center justify-content-between pt-3 border-top">
             <div class="d-flex align-items-center gap-3">
-              <img src="${potw.author ? potw.author.avatarUrl : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=200'}" alt="${potw.author ? potw.author.name : 'Photographer'}" class="author-avatar" style="width: 46px; height: 46px;">
+              <img src="${escapeMulensHtml(safeMulensMediaUrl(potw.author ? potw.author.avatarUrl : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=200'))}" alt="${escapeMulensHtml(potw.author ? potw.author.name : 'Photographer')}" class="author-avatar" style="width: 46px; height: 46px;">
               <div>
-                <div class="fw-bold">${potw.author ? potw.author.name : 'Featured Creator'}</div>
-                <div class="text-muted small">${potw.author ? potw.author.role : 'Campus Photographer'}</div>
+                <div class="fw-bold">${escapeMulensHtml(potw.author ? potw.author.name : 'Featured Creator')}</div>
+                <div class="text-muted small">${escapeMulensHtml(potw.author ? potw.author.role : 'Campus Photographer')}</div>
               </div>
             </div>
 
@@ -3879,13 +4297,32 @@ document.addEventListener('DOMContentLoaded', async () => {
     let allMemories = getAllMemoriesCombined();
     const memToDelete = allMemories.find(m => String(m.id) === memIdStr || m.id === memId);
 
-    if (memToDelete && !canDeleteMemory(memToDelete)) {
+    if (!memToDelete || !canDeleteMemory(memToDelete)) {
       showToast('Permission Denied: You can only delete your own uploaded items.', 'danger');
       return;
     }
 
     // 1. Remove from Supabase Cloud DB & Storage bucket
-    await deleteMemoryFromSupabase(memIdStr);
+    const result = await deleteMemoryFromSupabase(
+      memIdStr,
+      isAdminUser(currentUser)
+    );
+
+    const knownCloudMemory = cachedCloudMemories.some(
+      m => String(m.id) === memIdStr
+    );
+
+    const localOnly = result.status === 404 &&
+      !knownCloudMemory && !!memToDelete;
+
+    if (!result.ok && !localOnly) {
+      showToast('Memory deletion failed. No local data was removed.', 'danger');
+      return;
+    }
+
+    if (result.cleanupPending) {
+      showToast('Memory removed, but media cleanup requires attention.', 'warning');
+    }
 
     // 2. Remove from IndexedDB
     await imageStoreDB.deleteMemory(memIdStr);
@@ -4064,7 +4501,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (fsNextBtn) fsNextBtn.classList.remove('d-none');
       if (fsThumbsRibbon) {
         fsThumbsRibbon.innerHTML = currentActiveAlbumImages.map((src, idx) => `
-          <img src="${src}" class="album-thumb-item rounded-2 border cursor-pointer transition-all ${idx === currentActiveAlbumIndex ? 'border-primary border-3 scale-105 opacity-100 shadow' : 'opacity-60 hover-opacity-100'}" 
+          <img src="${escapeMulensHtml(safeMulensMediaUrl(src))}" class="album-thumb-item rounded-2 border cursor-pointer transition-all ${idx === currentActiveAlbumIndex ? 'border-primary border-3 scale-105 opacity-100 shadow' : 'opacity-60 hover-opacity-100'}"
                style="width: 52px; height: 52px; object-fit: cover;" 
                data-index="${idx}" 
                alt="Thumb ${idx + 1}">
@@ -4168,10 +4605,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     const memoryCards = document.querySelectorAll('.memory-card-trigger');
     memoryCards.forEach(card => {
       card.onclick = (e) => {
-        if (e && e.target && (e.target.closest('.delete-memory-trigger') || e.target.closest('.like-btn-trigger'))) {
+        if (e.target.closest('.delete-memory-trigger, .like-btn-trigger, .gallery-favorite-btn')) return;
+
+        const memId = card.getAttribute('data-id') || '';
+        if (card.classList.contains('gallery-memory-card')) {
+          const memory = getPublishedGalleryMemories().find(item => String(item.id) === memId);
+          if (memory) {
+            const albumImages = getGalleryAlbumImages(memory);
+            const imageUrl = safeMulensMediaUrl(normalizeImgUrl(memory.imageUrl)) || albumImages[0];
+            openMemoryInLightbox({ ...memory, imageUrl, albumImages });
+          }
           return;
         }
-        const memId = card.getAttribute('data-id') || '';
         const title = card.getAttribute('data-title') || 'Campus Memory';
         const imgUrl = card.getAttribute('data-img') || '';
         const author = card.getAttribute('data-author') || 'Student Photographer';
@@ -4276,7 +4721,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         const currentImg = currentActiveAlbumImages[currentActiveAlbumIndex] || '';
         const title = document.getElementById('modalPhotoTitle')?.innerText || 'Photo';
         const a = document.createElement('a');
-        a.href = currentImg;
+        const safeUrl = safeMulensMediaUrl(currentImg);
+        if (!safeUrl) {
+          showToast('Invalid photo URL.', 'warning');
+          return;
+        }
+        a.href = safeUrl;
         a.download = `${title.replace(/\s+/g, '_')}_photo_${currentActiveAlbumIndex + 1}.jpg`;
         document.body.appendChild(a);
         a.click();
@@ -4453,7 +4903,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       if (albumThumbsRibbon) {
         albumThumbsRibbon.innerHTML = currentActiveAlbumImages.map((src, idx) => `
-          <img src="${src}" class="album-thumb-item rounded-2 border cursor-pointer transition-all ${idx === currentActiveAlbumIndex ? 'border-primary border-3 scale-105' : 'opacity-60 hover-opacity-100'}" 
+          <img src="${escapeMulensHtml(safeMulensMediaUrl(src))}" class="album-thumb-item rounded-2 border cursor-pointer transition-all ${idx === currentActiveAlbumIndex ? 'border-primary border-3 scale-105' : 'opacity-60 hover-opacity-100'}"
                style="width: 54px; height: 54px; object-fit: cover;" 
                data-index="${idx}" 
                alt="Thumb ${idx + 1}">
@@ -4537,6 +4987,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         // Clear search input on category filter click
         const searchInput = document.getElementById('hero-search-input');
         if (searchInput) searchInput.value = '';
+        const searchCategory = document.getElementById('search-event');
+        if (searchCategory) searchCategory.value = btn.dataset.filter === 'all' ? '' : btn.dataset.filter;
 
         renderDynamicDataFromDataTS();
       };
@@ -4545,28 +4997,23 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Bind Hero Search (Dynamic DOM query)
   function bindHeroSearch() {
-    const heroSearchBtn = document.getElementById('hero-search-btn');
-    if (heroSearchBtn) {
-      heroSearchBtn.onclick = (e) => {
-        e.preventDefault();
+    const form = document.querySelector('.archive-search-form');
+    if (form) {
+      form.onsubmit = (event) => {
+        event.preventDefault();
         const searchInputVal = document.getElementById('hero-search-input')?.value.trim().toLowerCase();
-        const categoryVal = document.getElementById('search-event')?.value;
-
-        if (categoryVal) {
-          const filterBtns = document.querySelectorAll('.filter-btn');
-          filterBtns.forEach(b => b.classList.remove('active'));
-          const matchingFilter = document.querySelector(`.filter-btn[data-filter="${categoryVal}"]`);
-          if (matchingFilter) {
-            matchingFilter.classList.add('active');
-          }
-        }
+        const categoryVal = document.getElementById('search-event')?.value || 'all';
+        document.querySelectorAll('.filter-btn').forEach(button => {
+          button.classList.toggle('active', button.dataset.filter === categoryVal);
+        });
 
         renderDynamicDataFromDataTS();
 
-        showToast(`Searching memories for: "${searchInputVal || categoryVal || 'All Memories'}"`, 'primary');
+        showToast(`Searching memories for: "${searchInputVal || (categoryVal === 'all' ? 'All Memories' : categoryVal)}"`, 'primary');
 
         const gallerySection = document.getElementById('featured-memories');
-        if (gallerySection) gallerySection.scrollIntoView({ behavior: 'smooth' });
+        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        gallerySection?.scrollIntoView({ behavior: reducedMotion ? 'instant' : 'smooth' });
       };
     }
   }
@@ -4574,63 +5021,43 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Execute Initial Dynamic Rendering & Bindings
   renderDynamicDataFromDataTS();
 
-  // Hero Background Crossfade Loop
-  let currentHeroSlideIndex = 0;
-  setInterval(() => {
-    const heroSlides = document.querySelectorAll('.hero-bg-slider .hero-bg-slide');
-    if (heroSlides.length > 0) {
-      let activeIdx = -1;
-      heroSlides.forEach((slide, idx) => {
-        if (slide.classList.contains('active')) {
-          activeIdx = idx;
+  // Bind Quick Trending Tag Buttons
+  document.querySelector('.hero-quick-tags')?.addEventListener('click', event => {
+    const tagBtn = event.target.closest('.quick-tag-btn');
+    if (!tagBtn) return;
+    const tag = (tagBtn.getAttribute('data-tag') || '').toLowerCase();
+
+    const matchingFilter = document.querySelector(`.filter-btn[data-filter="${tagBtn.getAttribute('data-tag')}"]`);
+    if (matchingFilter) {
+      matchingFilter.click();
+    } else {
+      const filterBtns = document.querySelectorAll('.filter-btn');
+      const memoryItems = document.querySelectorAll('.memory-item');
+      filterBtns.forEach(button => {
+        button.classList.remove('active');
+        button.setAttribute('aria-pressed', 'false');
+      });
+
+      let foundCount = 0;
+      memoryItems.forEach(item => {
+        const category = (item.getAttribute('data-category') || '').toLowerCase();
+        const searchHaystack = (item.getAttribute('data-search') || '').toLowerCase();
+        if (category === tag || searchHaystack.includes(tag)) {
+          item.style.display = 'inline-block';
+          item.style.animation = 'fadeInUp 0.5s ease forwards';
+          foundCount++;
+        } else {
+          item.style.display = 'none';
         }
       });
 
-      if (activeIdx !== -1) {
-        currentHeroSlideIndex = activeIdx;
+      if (foundCount === 0) {
+        memoryItems.forEach(item => { item.style.display = 'inline-block'; });
       }
-
-      heroSlides[currentHeroSlideIndex].classList.remove('active');
-      currentHeroSlideIndex = (currentHeroSlideIndex + 1) % heroSlides.length;
-      heroSlides[currentHeroSlideIndex].classList.add('active');
     }
-  }, 5000);
 
-  // Bind Quick Trending Tag Buttons
-  const quickTagBtns = document.querySelectorAll('.quick-tag-btn');
-  quickTagBtns.forEach(tagBtn => {
-    tagBtn.addEventListener('click', () => {
-      const tag = (tagBtn.getAttribute('data-tag') || '').toLowerCase();
-      
-      const matchingFilter = document.querySelector(`.filter-btn[data-filter="${tagBtn.getAttribute('data-tag')}"]`);
-      if (matchingFilter) {
-        matchingFilter.click();
-      } else {
-        const filterBtns = document.querySelectorAll('.filter-btn');
-        const memoryItems = document.querySelectorAll('.memory-item');
-        filterBtns.forEach(b => b.classList.remove('active'));
-        
-        let foundCount = 0;
-        memoryItems.forEach(item => {
-          const category = (item.getAttribute('data-category') || '').toLowerCase();
-          const searchHaystack = (item.getAttribute('data-search') || '').toLowerCase();
-          if (category === tag || searchHaystack.includes(tag)) {
-            item.style.display = 'inline-block';
-            item.style.animation = 'fadeInUp 0.5s ease forwards';
-            foundCount++;
-          } else {
-            item.style.display = 'none';
-          }
-        });
-
-        if (foundCount === 0) {
-          memoryItems.forEach(item => { item.style.display = 'inline-block'; });
-        }
-      }
-
-      const gallerySection = document.getElementById('featured-memories');
-      if (gallerySection) gallerySection.scrollIntoView({ behavior: 'smooth' });
-    });
+    const gallerySection = document.getElementById('featured-memories');
+    if (gallerySection) gallerySection.scrollIntoView({ behavior: 'smooth' });
   });
 
   // Newsletter Submission
@@ -4651,7 +5078,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   // --------------------------------------------------------------------------
   function updateNavbarActiveLinks(hash, targetPageId) {
     const allNavLinks = document.querySelectorAll('.navbar-custom .nav-link, #offcanvasNavbar .nav-link');
-    allNavLinks.forEach(link => link.classList.remove('active'));
+    allNavLinks.forEach(link => {
+      link.classList.remove('active');
+      link.removeAttribute('aria-current');
+    });
 
     if (targetPageId === 'page-admin' || hash === '#admin') {
       const adminLinks = document.querySelectorAll('#nav-admin-link, #mobile-admin-link');
@@ -4666,6 +5096,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       allNavLinks.forEach(link => {
         if (link.getAttribute('href') === targetHref) {
           link.classList.add('active');
+          link.setAttribute('aria-current', 'location');
         }
       });
     }
@@ -4689,8 +5120,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     if (targetPageId === 'page-admin') {
-      const currentUser = getCurrentUser();
-      if (!isAdminUser(currentUser)) {
+      if (!isAdminUser(getCurrentUser())) {
         showToast('Access Denied: Admin Space is restricted to Administrator accounts.', 'danger');
         window.location.hash = '#home';
         pageViews.forEach(view => {
@@ -4700,6 +5130,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         updateNavbarActiveLinks('#home', 'page-home');
         return;
       }
+    }
+
+    // Private account pages require a verified active user.
+    if (['page-dashboard', 'page-profile', 'page-settings'].includes(targetPageId) && !getCurrentUser()) {
+      window.location.hash = '#login';
+      targetPageId = 'page-login';
     }
 
     pageViews.forEach(view => {
@@ -4729,8 +5165,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       else if (hash === '#gallery') targetSelector = '#featured-memories';
       else if (hash === '#spotlight') targetSelector = '#photo-of-the-week';
       const targetEl = document.querySelector(targetSelector);
-      if (targetEl) targetEl.scrollIntoView({ behavior: 'smooth' });
-      else window.scrollTo({ top: 0, behavior: 'smooth' });
+      const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+      if (targetEl) targetEl.scrollIntoView({ behavior });
+      else window.scrollTo({ top: 0, behavior });
     } else {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -4740,7 +5177,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Dashboard View Renderer
   function renderDashboardView() {
-    const currentUser = getCurrentUser() || defaultUsers[0];
+    const currentUser = getCurrentUser();
+    if (!currentUser) return;
 
     const welcomeHeading = document.getElementById('dash-welcome-heading');
     const userName = document.getElementById('dash-user-name');
@@ -4780,17 +5218,17 @@ document.addEventListener('DOMContentLoaded', async () => {
         dashFavGrid.innerHTML = userFavs.map(fav => `
           <div class="col-6 col-md-3">
             <div class="fav-photo-card shadow-sm">
-              <img src="${fav.img}" alt="${fav.title}" class="fav-photo-img" loading="lazy">
+              <img src="${escapeMulensHtml(safeMulensMediaUrl(fav.img))}" alt="${escapeMulensHtml(fav.title)}" class="fav-photo-img" loading="lazy">
               <div class="fav-photo-overlay">
                 <div class="d-flex justify-content-between align-items-center">
-                  <span class="badge bg-primary-subtle text-primary extra-small">${fav.tag || 'Gallery'}</span>
-                  <button class="btn btn-danger btn-xs rounded-circle remove-dash-fav" data-id="${fav.id}" title="Remove Favorite">
+                  <span class="badge bg-primary-subtle text-primary extra-small">${escapeMulensHtml(fav.tag || 'Gallery')}</span>
+                  <button class="btn btn-danger btn-xs rounded-circle remove-dash-fav" data-id="${escapeMulensHtml(fav.id)}" title="Remove Favorite">
                     <i class="bi bi-trash-fill"></i>
                   </button>
                 </div>
                 <div class="text-white extra-small mt-2">
-                  <div class="fw-bold text-truncate">${fav.title}</div>
-                  <div class="opacity-75">${fav.author}</div>
+                  <div class="fw-bold text-truncate">${escapeMulensHtml(fav.title)}</div>
+                  <div class="opacity-75">${escapeMulensHtml(fav.author)}</div>
                 </div>
               </div>
             </div>
@@ -4823,10 +5261,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       dashRecentGrid.innerHTML = sampleRecent.map(m => `
         <div class="col-6">
           <div class="p-2 bg-body-tertiary rounded-3 border d-flex align-items-center gap-2">
-            <img src="${m.img}" class="rounded-2" style="width: 50px; height: 50px; object-fit: cover;" alt="${m.title}">
+            <img src="${escapeMulensHtml(safeMulensMediaUrl(m.img))}" class="rounded-2" style="width: 50px; height: 50px; object-fit: cover;" alt="${escapeMulensHtml(m.title)}">
             <div class="overflow-hidden">
-              <div class="fw-bold extra-small text-truncate">${m.title}</div>
-              <div class="text-muted extra-small" style="font-size: 0.7rem;">${m.date}</div>
+              <div class="fw-bold extra-small text-truncate">${escapeMulensHtml(m.title)}</div>
+              <div class="text-muted extra-small" style="font-size: 0.7rem;">${escapeMulensHtml(m.date)}</div>
             </div>
           </div>
         </div>
@@ -4865,7 +5303,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Profile View Renderer
   function renderProfileView() {
-    const currentUser = getCurrentUser() || defaultUsers[0];
+    const currentUser = getCurrentUser();
+    if (!currentUser) return;
 
     syncProfileMediaDOM(currentUser);
 
@@ -4885,7 +5324,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (avatar) avatar.src = currentUser.avatar;
     if (name) name.innerText = currentUser.name;
     if (role) role.innerText = currentUser.role || 'Student Photographer';
-    if (dept) dept.innerHTML = `<i class="bi bi-mortarboard me-1"></i> ${currentUser.dept || "Media Arts '27"}`;
+    if (dept) dept.innerHTML = `<i class="bi bi-mortarboard me-1"></i> ${escapeMulensHtml(currentUser.dept || "Media Arts '27")}`;
     if (email) email.innerText = currentUser.email;
 
     const fn = document.getElementById('prof-field-fullname');
@@ -4946,33 +5385,33 @@ document.addEventListener('DOMContentLoaded', async () => {
             <div class="col-6 col-md-4">
               <div class="memory-card memory-card-trigger fav-photo-card shadow-sm position-relative rounded-3 overflow-hidden ${isAlbum ? 'album-card-stacked' : ''}"
                    style="height: 180px; cursor: pointer;"
-                   data-id="${mem.id}"
-                   data-title="${mem.title.replace(/"/g, '&quot;')}"
-                   data-img="${safeImg}"
-                   data-album="${albumJson}"
-                   data-author="${authorName.replace(/"/g, '&quot;')}"
-                   data-author-role="${authorRole.replace(/"/g, '&quot;')}"
-                   data-author-avatar="${authorAvatar}"
-                   data-location="${(mem.location || 'Campus').replace(/"/g, '&quot;')}"
-                   data-date="${mem.date || 'Recent'}"
-                   data-tag="${mem.badgeLabel || mem.category || 'Gallery'}"
-                   data-desc="${(mem.description || mem.title).replace(/"/g, '&quot;')}">
-                <img src="${safeImg}" alt="${mem.title.replace(/"/g, '&quot;')}" class="fav-photo-img" loading="lazy">
+                   data-id="${escapeMulensHtml(mem.id)}"
+                   data-title="${escapeMulensHtml(mem.title)}"
+                   data-img="${escapeMulensHtml(safeImg)}"
+                   data-album="${escapeMulensHtml(albumJson)}"
+                   data-author="${escapeMulensHtml(authorName)}"
+                   data-author-role="${escapeMulensHtml(authorRole)}"
+                   data-author-avatar="${escapeMulensHtml(authorAvatar)}"
+                   data-location="${escapeMulensHtml((mem.location || 'Campus'))}"
+                   data-date="${escapeMulensHtml(mem.date || 'Recent')}"
+                   data-tag="${escapeMulensHtml(mem.badgeLabel || mem.category || 'Gallery')}"
+                   data-desc="${escapeMulensHtml((mem.description || mem.title))}">
+                <img src="${escapeMulensHtml(safeMulensMediaUrl(safeImg))}" alt="${escapeMulensHtml(mem.title)}" class="fav-photo-img" loading="lazy">
                 <div class="fav-photo-overlay d-flex flex-column justify-content-between p-2">
                   <div class="d-flex justify-content-between align-items-center gap-1">
                     <div class="d-flex align-items-center gap-1 overflow-hidden">
                       ${getStatusBadgeHtml(mem.status)}
                     </div>
                     ${canDel ? `
-                    <button class="btn btn-danger btn-xs px-2 py-1 rounded-pill delete-memory-trigger shadow-sm" data-id="${mem.id}" title="Delete Memory Album">
+                    <button class="btn btn-danger btn-xs px-2 py-1 rounded-pill delete-memory-trigger shadow-sm" data-id="${escapeMulensHtml(mem.id)}" title="Delete Memory Album">
                       <i class="bi bi-trash-fill"></i>
                     </button>
                     ` : ''}
                   </div>
                   <div class="text-white extra-small mt-2">
-                    <div class="fw-bold text-truncate">${mem.title}</div>
+                    <div class="fw-bold text-truncate">${escapeMulensHtml(mem.title)}</div>
                     <div class="opacity-75 d-flex justify-content-between align-items-center mt-1">
-                      <span><i class="bi bi-geo-alt me-1"></i>${mem.location || 'Campus'}</span>
+                      <span><i class="bi bi-geo-alt me-1"></i>${escapeMulensHtml(mem.location || 'Campus')}</span>
                       ${isAlbum ? `<span class="badge bg-warning text-dark extra-small">${albumImgs.length} Photos</span>` : ''}
                     </div>
                   </div>
@@ -4998,17 +5437,17 @@ document.addEventListener('DOMContentLoaded', async () => {
         favGrid.innerHTML = userFavs.map(fav => `
           <div class="col-6 col-md-4">
             <div class="fav-photo-card shadow-sm position-relative rounded-3 overflow-hidden" style="height: 180px;">
-              <img src="${fav.img}" alt="${fav.title}" class="fav-photo-img" loading="lazy">
+              <img src="${escapeMulensHtml(safeMulensMediaUrl(fav.img))}" alt="${escapeMulensHtml(fav.title)}" class="fav-photo-img" loading="lazy">
               <div class="fav-photo-overlay d-flex flex-column justify-content-between p-2">
                 <div class="d-flex justify-content-between align-items-center">
-                  <span class="badge bg-primary-subtle text-primary extra-small">${fav.tag || 'Gallery'}</span>
-                  <button class="btn btn-danger btn-xs rounded-circle remove-prof-fav shadow-sm" data-id="${fav.id}" title="Remove Favorite">
+                  <span class="badge bg-primary-subtle text-primary extra-small">${escapeMulensHtml(fav.tag || 'Gallery')}</span>
+                  <button class="btn btn-danger btn-xs rounded-circle remove-prof-fav shadow-sm" data-id="${escapeMulensHtml(fav.id)}" title="Remove Favorite">
                     <i class="bi bi-trash-fill"></i>
                   </button>
                 </div>
                 <div class="text-white extra-small mt-2">
-                  <div class="fw-bold text-truncate">${fav.title}</div>
-                  <div class="opacity-75">${fav.author}</div>
+                  <div class="fw-bold text-truncate">${escapeMulensHtml(fav.title)}</div>
+                  <div class="opacity-75">${escapeMulensHtml(fav.author)}</div>
                 </div>
               </div>
             </div>
@@ -5035,7 +5474,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Populate Settings View
   function populateSettingsView() {
-    const currentUser = getCurrentUser() || defaultUsers[0];
+    const currentUser = getCurrentUser();
+    if (!currentUser) return;
 
     const fn = document.getElementById('settingFullName');
     const dept = document.getElementById('settingDeptRole');
@@ -5066,7 +5506,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (standaloneSettingsForm) {
     standaloneSettingsForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      const currentUser = getCurrentUser() || defaultUsers[0];
+      const currentUser = getCurrentUser();
+      if (!currentUser) return;
 
       const fn = document.getElementById('settingFullName')?.value;
       const dept = document.getElementById('settingDeptRole')?.value;
@@ -5094,26 +5535,53 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
-  // Standalone Login Form (#page-login)
+
+  // Standalone Login Form — Supabase Auth
   const standaloneLoginForm = document.getElementById('standalone-login-form');
+
   if (standaloneLoginForm) {
-    standaloneLoginForm.addEventListener('submit', (e) => {
+    standaloneLoginForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+
       const email = document.getElementById('pageLoginEmail')?.value.trim();
       const password = document.getElementById('pageLoginPassword')?.value;
+      const submitBtn = standaloneLoginForm.querySelector('[type="submit"]');
 
-      const users = getUsers();
-      const match = users.find(u => u.email.toLowerCase() === email.toLowerCase() && u.password === password);
+      if (!email || !password) {
+        showToast('Please enter your email and password.', 'warning');
+        return;
+      }
 
-      if (match) {
-        setCurrentUser(match);
-        showToast(`Welcome back, ${match.name}!`, 'success');
+      if (submitBtn) submitBtn.disabled = true;
+
+      try {
+        const authUser = await loginWithEmail(email, password);
+
+       // Resolve role and complete Admin MFA if required.
+       const profile = await completeLoginWithMfa(authUser);
+
+       if (!profile) return;
+
+       setCurrentUser(profile);
+
+        setCurrentUser(profile);
+        showToast(`Welcome back, ${profile.name}!`, 'success');
+
+        standaloneLoginForm.reset();
         window.location.hash = '#dashboard';
-      } else {
-        showToast('Invalid credentials. Please check your email and password.', 'danger');
+
+      } catch (error) {
+        console.error('[Auth] Standalone login failed:', error);
+        showToast(
+          'Login failed. Check your credentials and email verification.',
+          'danger'
+        );
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
   }
+
 
   // Standalone Register Avatar Preview
   const regAvatarInput = document.getElementById('regAvatarUrl');
@@ -5135,59 +5603,73 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   });
 
-  // Standalone Register Form Submission (#page-register)
+
+  // Standalone Register Form — Supabase Authentication
   const standaloneRegForm = document.getElementById('standalone-register-form');
+
   if (standaloneRegForm) {
-    standaloneRegForm.addEventListener('submit', (e) => {
+    standaloneRegForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+
       const name = document.getElementById('regFullName')?.value.trim();
       const studentId = document.getElementById('regStudentId')?.value.trim();
       const dept = document.getElementById('regDepartment')?.value.trim();
       const batch = document.getElementById('regBatch')?.value.trim();
       const email = document.getElementById('regEmailAddress')?.value.trim();
-      const pass = document.getElementById('regPasswordVal')?.value;
+      const password = document.getElementById('regPasswordVal')?.value;
       const confirmPass = document.getElementById('regConfirmPasswordVal')?.value;
-      const avatar = document.getElementById('regAvatarUrl')?.value || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=300';
+      const avatar = document.getElementById('regAvatarUrl')?.value || '';
 
-      if (pass !== confirmPass) {
-        showToast('Passwords do not match. Please recheck.', 'danger');
+      if (!name || !email || !password) {
+        showToast('Please complete all required fields.', 'warning');
         return;
       }
 
-      const users = getUsers();
-      if (users.some(u => u.email.toLowerCase() === email.toLowerCase())) {
-        showToast('An account with this email already exists.', 'warning');
+      if (password !== confirmPass) {
+        showToast('Passwords do not match.', 'danger');
         return;
       }
 
-      const newUser = {
-        id: studentId || ('usr_' + Date.now()),
-        name,
-        email,
-        password: pass,
-        dept: dept || "Media Arts",
-        role: 'Student Creator',
-        avatar,
-        bio: `Member of ${batch || 'Class of 2026'}. Campus photojournalism contributor.`,
-        gear: 'Digital SLR Camera'
-      };
+      if (password.length < 8) {
+        showToast('Password must be at least 8 characters.', 'warning');
+        return;
+      }
 
-      users.push(newUser);
-      localStorage.setItem('campuslens_users', JSON.stringify(users));
+      const submitBtn = standaloneRegForm.querySelector('[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
 
-      // Show Bootstrap Success Modal
-      const regSuccessModalEl = document.getElementById('regSuccessModal');
-      if (regSuccessModalEl && typeof bootstrap !== 'undefined') {
-        const modal = new bootstrap.Modal(regSuccessModalEl);
-        modal.show();
-      } else {
-        showToast('Account registered successfully! Please sign in.', 'success');
+      try {
+        const result = await registerWithEmail({
+          name,
+          studentId,
+          dept,
+          batch,
+          email,
+          password,
+          avatar
+        });
+
+        if (result.needsEmailConfirmation) {
+          showToast('Account created! Check your email to verify your account.', 'success');
+        } else {
+          showToast('Registration successful!', 'success');
+        }
+
+        standaloneRegForm.reset();
+
+        // Direct the user to sign in after confirming their email.
         window.location.hash = '#login';
+
+      } catch (error) {
+        console.error('[Auth] Standalone registration failed:', error);
+        showToast(error.message || 'Registration failed.', 'danger');
+      } finally {
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
   }
 
-  // Registration Success Modal Login Button
+     // Registration Success Modal Login Button
   const regSuccessLoginBtn = document.getElementById('reg-success-login-btn');
   if (regSuccessLoginBtn) {
     regSuccessLoginBtn.addEventListener('click', () => {
@@ -5200,21 +5682,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (standaloneForgotForm) {
     standaloneForgotForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      const alertBox = document.getElementById('forgot-pass-alert-box');
-      if (alertBox) alertBox.classList.remove('d-none');
-      showToast('Password reset passcode sent to your email!', 'info');
+      showToast('Password recovery is not available yet.', 'warning');
     });
   }
 
   // Dashboard Sidebar Logout Button
   const dashLogoutBtn = document.getElementById('dash-logout-btn');
   if (dashLogoutBtn) {
-    dashLogoutBtn.addEventListener('click', () => {
-      setCurrentUser(null);
-      showToast('You have logged out.', 'info');
-      window.location.hash = '#home';
-    });
-  }
+  dashLogoutBtn.addEventListener('click', handleSecureLogout);
+}
 
   // Global window functions
   window.sharePOTW = function() {
@@ -5419,7 +5895,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const src = typeof item === 'string' ? item : item.url;
       return `
         <div class="position-relative group rounded-3 overflow-hidden border shadow-sm bg-dark" style="height: 90px;">
-          <img src="${src}" class="w-100 h-100 object-fit-cover" alt="Preview ${index + 1}">
+          <img src="${escapeMulensHtml(safeMulensMediaUrl(src))}" class="w-100 h-100 object-fit-cover" alt="Preview ${index + 1}">
           <span class="position-absolute top-0 start-0 bg-dark text-white extra-small px-2 py-1 rounded-bottom-end opacity-85">#${index + 1}</span>
           <button type="button" class="btn btn-danger btn-sm p-0 position-absolute top-0 end-0 m-1 rounded-circle remove-album-thumb-btn" data-index="${index}" style="width: 22px; height: 22px; line-height: 1;" title="Remove photo">
             <i class="bi bi-x"></i>
@@ -5601,7 +6077,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       await imageStoreDB.saveMemory(newMemory);
 
       // Refresh cloud memories cache
-      await fetchMemoriesFromSupabase();
+      await refreshMemoryList();
 
       // Sync with Logged-in User Albums if user is signed in
       if (currentUser) {
@@ -5707,88 +6183,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   // --------------------------------------------------------------------------
   // Admin Space Control Center Logic & State Management
   // --------------------------------------------------------------------------
-  // Helper: Ensure admin secret is available (reuses existing Admin Verification modal)
-  async function ensureAdminSecret() {
-    return new Promise((resolve) => {
-      try {
-        const existing = sessionStorage.getItem('mulens_admin_secret');
-        if (existing) return resolve(existing);
-
-        const adminModalEl = document.getElementById('adminVerificationModal');
-        const secretInput = document.getElementById('adminSecretKeyInput');
-        const errorAlert = document.getElementById('adminVerificationError');
-        const formEl = document.getElementById('admin-verification-form');
-        const submitBtn = document.getElementById('adminVerificationSubmitBtn');
-        const cancelBtn = document.getElementById('adminVerificationCancelBtn');
-
-        if (!adminModalEl || !secretInput || !submitBtn) return resolve(null);
-
-        const modalInstance = (window.bootstrap && bootstrap.Modal)
-          ? bootstrap.Modal.getOrCreateInstance(adminModalEl)
-          : null;
-
-        // preserve existing handlers so we can restore them
-        const oldFormOnsubmit = formEl ? formEl.onsubmit : null;
-        const oldSubmitOnclick = submitBtn.onclick;
-        const oldCancelOnclick = cancelBtn ? cancelBtn.onclick : null;
-
-        if (secretInput) secretInput.value = '';
-        if (errorAlert) errorAlert.classList.add('d-none');
-
-        const cleanup = () => {
-          if (formEl) formEl.onsubmit = oldFormOnsubmit;
-          submitBtn.onclick = oldSubmitOnclick;
-          if (cancelBtn) cancelBtn.onclick = oldCancelOnclick;
-          adminModalEl.removeEventListener('hidden.bs.modal', hiddenHandler);
-        };
-
-        const submitHandler = (e) => {
-          if (e && e.preventDefault) e.preventDefault();
-          const val = secretInput.value ? secretInput.value.trim() : '';
-          if (!val) {
-            if (errorAlert) {
-              errorAlert.innerText = 'Please enter admin secret.';
-              errorAlert.classList.remove('d-none');
-            }
-            return;
-          }
-          sessionStorage.setItem('mulens_admin_secret', val);
-          cleanup();
-          if (modalInstance) modalInstance.hide();
-          resolve(val);
-        };
-
-        const cancelHandler = (e) => {
-          if (e && e.preventDefault) e.preventDefault();
-          cleanup();
-          if (modalInstance) modalInstance.hide();
-          resolve(null);
-        };
-
-        const hiddenHandler = () => {
-          // modal closed without submitting
-          cleanup();
-          resolve(null);
-        };
-
-        if (formEl) formEl.onsubmit = submitHandler;
-        submitBtn.onclick = submitHandler;
-        if (cancelBtn) cancelBtn.onclick = cancelHandler;
-        adminModalEl.addEventListener('hidden.bs.modal', hiddenHandler);
-
-        if (modalInstance) {
-          modalInstance.show();
-          setTimeout(() => { try { secretInput.focus(); } catch (e) {} }, 80);
-        } else {
-          // no bootstrap modal available -> fallback
-          resolve(null);
-        }
-      } catch (err) {
-        console.error('[ensureAdminSecret] Error:', err);
-        resolve(null);
-      }
-    });
-  }
   function renderAdminSpaceView() {
     // 1. Render Active POTW Preview (use server-side global POTW only)
     const potwPreviewEl = document.getElementById('admin-active-potw-preview');
@@ -5799,11 +6193,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         potwPreviewEl.innerHTML = `<div class="d-flex align-items-center justify-content-center h-100 text-muted">No Photo of the Week configured.</div>`;
       } else {
         potwPreviewEl.innerHTML = `
-          <img src="${normalizeImgUrl(activePotw.imageUrl)}" class="w-100 h-100 object-fit-cover position-absolute inset-0" alt="${activePotw.title}" style="height: 220px;">
+          <img src="${escapeMulensHtml(safeMulensMediaUrl(normalizeImgUrl(activePotw.imageUrl)))}" class="w-100 h-100 object-fit-cover position-absolute inset-0" alt="${escapeMulensHtml(activePotw.title)}" style="height: 220px;">
           <div class="position-absolute bottom-0 start-0 end-0 p-3 bg-dark bg-opacity-75 text-white">
-            <span class="badge bg-warning text-dark mb-1">${activePotw.badgeLabel || 'POTW'}</span>
-            <h6 class="fw-bold text-truncate mb-0">${activePotw.title}</h6>
-            <div class="extra-small text-white-50">By ${activePotw.author ? activePotw.author.name : 'Photographer'}</div>
+            <span class="badge bg-warning text-dark mb-1">${escapeMulensHtml(activePotw.badgeLabel || 'POTW')}</span>
+            <h6 class="fw-bold text-truncate mb-0">${escapeMulensHtml(activePotw.title)}</h6>
+            <div class="extra-small text-white-50">By ${escapeMulensHtml(activePotw.author ? activePotw.author.name : 'Photographer')}</div>
           </div>
         `;
       }
@@ -5833,15 +6227,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     const potwSelect = document.getElementById('admin-potw-select-memory');
     if (potwSelect) {
       potwSelect.innerHTML = `<option value="">-- Choose a photo/album from live gallery --</option>` +
-        allMemories.map(m => `<option value="${m.id}">${m.title} (${m.badgeLabel || m.category}) - By ${m.author ? m.author.name : 'Unknown'}</option>`).join('');
+        allMemories.map(m => `<option value="${escapeMulensHtml(m.id)}">${escapeMulensHtml(m.title)} (${escapeMulensHtml(m.badgeLabel || m.category)}) - By ${escapeMulensHtml(m.author ? m.author.name : 'Unknown')}</option>`).join('');
     }
 
     // Populate Photos Count badge
     const totalCountSpan = document.getElementById('admin-total-photos-count');
-    if (totalCountSpan) totalCountSpan.innerText = allMemories.length;
+    if (totalCountSpan) totalCountSpan.innerText = adminMemoriesAvailable ? allMemories.length : '—';
+    document.getElementById('admin-photos-source-notice')?.classList.toggle('d-none', adminMemoriesAvailable);
+    renderAdminMetric('memories', adminMemoriesAvailable ? allMemories.length : null);
 
     // 3. Populate Pending Submissions Moderation Queue
     const pendingMemories = allMemories.filter(m => m.status === 'pending');
+    renderAdminMetric('pending', pendingMemories.length);
+    renderAdminQueue(pendingMemories, url => safeMulensMediaUrl(normalizeImgUrl(url)));
 
     const pendingBadge = document.getElementById('admin-pending-count-badge');
     const pendingHeaderBadge = document.getElementById('admin-pending-header-count');
@@ -5854,8 +6252,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         pendingContainer.innerHTML = `
           <div class="col-12 text-center py-5">
             <div class="p-4 bg-body-tertiary rounded-4 border border-dashed text-center max-w-md mx-auto">
-              <i class="bi bi-shield-check text-success display-4 mb-2"></i>
-              <h6 class="fw-bold text-body mb-1">Queue Clear & Up To Date</h6>
+              <i class="bi bi-check-circle admin-queue-complete-icon mb-2" aria-hidden="true"></i>
+              <h6 class="fw-bold text-body mb-1">Queue clear</h6>
               <p class="text-muted extra-small mb-0">There are currently no pending media submissions awaiting moderation review.</p>
             </div>
           </div>
@@ -5879,7 +6277,7 @@ document.addEventListener('DOMContentLoaded', async () => {
               <div class="card bg-body-tertiary border shadow-sm rounded-3 overflow-hidden h-100">
                 <div class="row g-0 h-100">
                   <div class="col-sm-5 position-relative bg-black d-flex align-items-center justify-content-center" style="min-height: 200px;">
-                    <img src="${safeImg}" alt="${mem.title.replace(/"/g, '&quot;')}" class="w-100 h-100 object-fit-cover position-absolute top-0 start-0">
+                    <img src="${escapeMulensHtml(safeMulensMediaUrl(safeImg))}" alt="${escapeMulensHtml(mem.title)}" class="w-100 h-100 object-fit-cover position-absolute top-0 start-0">
                     <span class="badge bg-warning text-dark border border-warning-subtle position-absolute top-0 start-0 m-2 shadow-sm extra-small fw-bold">
                       <i class="bi bi-clock-history me-1"></i>🟡 Pending Review
                     </span>
@@ -5888,31 +6286,31 @@ document.addEventListener('DOMContentLoaded', async () => {
                   <div class="col-sm-7 p-3 d-flex flex-column justify-content-between">
                     <div>
                       <div class="d-flex align-items-center justify-content-between gap-1 mb-2">
-                        <span class="badge bg-primary-subtle text-primary extra-small">${mem.badgeLabel || mem.category || 'Memory'}</span>
-                        <span class="text-muted extra-small"><i class="bi bi-calendar3 me-1"></i>${uploadDateStr}</span>
+                        <span class="badge bg-primary-subtle text-primary extra-small">${escapeMulensHtml(mem.badgeLabel || mem.category || 'Memory')}</span>
+                        <span class="text-muted extra-small"><i class="bi bi-calendar3 me-1"></i>${escapeMulensHtml(uploadDateStr)}</span>
                       </div>
-                      <h6 class="fw-bold font-heading text-truncate mb-2" title="${mem.title.replace(/"/g, '&quot;')}">${mem.title}</h6>
-                      <p class="text-muted extra-small line-clamp-2 mb-3">${mem.description || 'Submitted media album pending moderation.'}</p>
-                      
+                      <h6 class="fw-bold font-heading text-truncate mb-2" title="${escapeMulensHtml(mem.title)}">${escapeMulensHtml(mem.title)}</h6>
+                      <p class="text-muted extra-small line-clamp-2 mb-3">${escapeMulensHtml(mem.description || 'Submitted media album pending moderation.')}</p>
+
                       <!-- Uploader details -->
                       <div class="d-flex align-items-center gap-2 p-2 bg-body rounded-3 border mb-3">
-                        <img src="${authorAvatar}" class="rounded-circle" style="width: 32px; height: 32px; object-fit: cover;" alt="${authorName}">
+                        <img src="${escapeMulensHtml(safeMulensMediaUrl(authorAvatar))}" class="rounded-circle" style="width: 32px; height: 32px; object-fit: cover;" alt="${escapeMulensHtml(authorName)}">
                         <div class="overflow-hidden">
-                          <div class="fw-bold extra-small text-truncate">${authorName}</div>
-                          <div class="text-muted extra-small text-truncate">${authorRole}</div>
+                          <div class="fw-bold extra-small text-truncate">${escapeMulensHtml(authorName)}</div>
+                          <div class="text-muted extra-small text-truncate">${escapeMulensHtml(authorRole)}</div>
                         </div>
                       </div>
                     </div>
 
                     <!-- Action buttons -->
                     <div class="d-flex align-items-center gap-1 pt-2 border-top">
-                      <button type="button" class="btn btn-outline-info btn-xs rounded-pill flex-fill view-pending-preview-btn" data-id="${mem.id}" title="Preview Fullscreen">
+                      <button type="button" class="btn btn-outline-info btn-xs rounded-pill flex-fill view-pending-preview-btn" data-id="${escapeMulensHtml(mem.id)}" title="Preview Fullscreen">
                         <i class="bi bi-eye-fill me-1"></i> Preview
                       </button>
-                      <button type="button" class="btn btn-success btn-xs rounded-pill flex-fill approve-pending-btn" data-id="${mem.id}" title="Approve & Publish">
+                      <button type="button" class="btn btn-success btn-xs rounded-pill flex-fill approve-pending-btn" data-id="${escapeMulensHtml(mem.id)}" title="Approve & Publish">
                         <i class="bi bi-check-circle-fill me-1"></i> Approve
                       </button>
-                      <button type="button" class="btn btn-outline-danger btn-xs rounded-pill flex-fill reject-pending-btn" data-id="${mem.id}" title="Reject Submission">
+                      <button type="button" class="btn btn-outline-danger btn-xs rounded-pill flex-fill reject-pending-btn" data-id="${escapeMulensHtml(mem.id)}" title="Reject Submission">
                         <i class="bi bi-x-circle-fill me-1"></i> Reject
                       </button>
                     </div>
@@ -5976,22 +6374,22 @@ document.addEventListener('DOMContentLoaded', async () => {
           return `
             <tr>
               <td>
-                <img src="${safeImg}" alt="${mem.title.replace(/"/g, '&quot;')}" class="rounded border" style="width: 50px; height: 50px; object-fit: cover;">
+                <img src="${escapeMulensHtml(safeMulensMediaUrl(safeImg))}" alt="${escapeMulensHtml(mem.title)}" class="rounded border" style="width: 50px; height: 50px; object-fit: cover;">
               </td>
               <td>
-                <div class="fw-bold text-truncate" style="max-width: 220px;">${mem.title}</div>
+                <div class="fw-bold text-truncate" style="max-width: 220px;">${escapeMulensHtml(mem.title)}</div>
                 <div class="d-flex align-items-center gap-1">
-                  <span class="badge bg-primary-subtle text-primary extra-small">${mem.badgeLabel || mem.category}</span>
+                  <span class="badge bg-primary-subtle text-primary extra-small">${escapeMulensHtml(mem.badgeLabel || mem.category)}</span>
                   ${statusBadge}
                 </div>
               </td>
               <td>
-                <div class="fw-semibold text-truncate" style="max-width: 140px;">${mem.author ? mem.author.name : 'Contributor'}</div>
-                <div class="text-muted extra-small">${mem.author ? (mem.author.role || 'Member') : ''}</div>
+                <div class="fw-semibold text-truncate" style="max-width: 140px;">${escapeMulensHtml(mem.author ? mem.author.name : 'Contributor')}</div>
+                <div class="text-muted extra-small">${escapeMulensHtml(mem.author ? (mem.author.role || 'Member') : '')}</div>
               </td>
               <td>
-                <div><i class="bi bi-geo-alt me-1 text-danger"></i>${mem.location || 'Campus'}</div>
-                <div class="text-muted extra-small">${mem.date || 'Recent'}</div>
+                <div><i class="bi bi-geo-alt me-1 text-danger"></i>${escapeMulensHtml(mem.location || 'Campus')}</div>
+                <div class="text-muted extra-small">${escapeMulensHtml(mem.date || 'Recent')}</div>
               </td>
               <td>
                 ${isAlbum ? `<span class="badge bg-warning text-dark"><i class="bi bi-images me-1"></i>Album (${albumCount})</span>` : `<span class="badge bg-secondary"><i class="bi bi-image me-1"></i>Single</span>`}
@@ -5999,20 +6397,20 @@ document.addEventListener('DOMContentLoaded', async () => {
               <td class="text-end">
                 <div class="btn-group btn-group-sm">
                   ${st === 'pending' ? `
-                  <button type="button" class="btn btn-success btn-xs approve-admin-memory-btn" data-id="${mem.id}" title="Approve & Publish">
+                  <button type="button" class="btn btn-success btn-xs approve-admin-memory-btn" data-id="${escapeMulensHtml(mem.id)}" title="Approve & Publish">
                     <i class="bi bi-check-circle-fill"></i> Approve
                   </button>
                   ` : ''}
-                  <button type="button" class="btn btn-outline-info btn-xs view-admin-memory-btn" data-id="${mem.id}" title="View Fullscreen Album">
+                  <button type="button" class="btn btn-outline-info btn-xs view-admin-memory-btn" data-id="${escapeMulensHtml(mem.id)}" title="View Fullscreen Album">
                     <i class="bi bi-eye-fill"></i> View
                   </button>
-                  <button type="button" class="btn btn-outline-warning btn-xs set-potw-admin-btn" data-id="${mem.id}" title="Set as Photo of the Week">
+                  <button type="button" class="btn btn-outline-warning btn-xs set-potw-admin-btn" data-id="${escapeMulensHtml(mem.id)}" title="Set as Photo of the Week">
                     <i class="bi bi-award-fill"></i> POTW
                   </button>
-                  <button type="button" class="btn btn-outline-primary btn-xs edit-admin-memory-btn" data-id="${mem.id}" title="Edit Memory Details">
+                  <button type="button" class="btn btn-outline-primary btn-xs edit-admin-memory-btn" data-id="${escapeMulensHtml(mem.id)}" title="Edit Memory Details" aria-label="Edit Memory Details">
                     <i class="bi bi-pencil"></i>
                   </button>
-                  <button type="button" class="btn btn-outline-danger btn-xs delete-admin-memory-btn" data-id="${mem.id}" title="Delete Memory">
+                  <button type="button" class="btn btn-outline-danger btn-xs delete-admin-memory-btn" data-id="${escapeMulensHtml(mem.id)}" title="Delete Memory" aria-label="Delete Memory">
                     <i class="bi bi-trash-fill"></i>
                   </button>
                 </div>
@@ -6063,9 +6461,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const memId = btn.getAttribute('data-id');
             const selectedMem = allMemories.find(m => m.id === memId);
             if (selectedMem) {
-              const adminSecret = await ensureAdminSecret();
-              if (!adminSecret) return;
-              const resp = await setPOTWOnServer({ memId: selectedMem.id, custom: null, adminSecret });
+              const resp = await setPOTWOnServer({ memId: selectedMem.id, custom: null });
               if (resp && resp.ok && resp.body && resp.body.success) {
                 window.__POTW_GLOBAL = resp.body.potw || {
                   type: 'memory', memId: selectedMem.id, title: selectedMem.title, imageUrl: selectedMem.imageUrl,
@@ -6076,8 +6472,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 showToast(`Photo "${selectedMem.title}" is now set as Photo of the Week!`, 'success');
               } else if (resp && !resp.ok) {
                 if (resp.status === 401) {
-                  sessionStorage.removeItem('mulens_admin_secret');
-                  showToast('Admin verification failed. Please verify again.', 'danger');
+                  showToast('Your session is invalid or expired. Please sign in again.', 'danger');
                   return;
                 }
                 const serverMsg = resp.body && (resp.body.error || resp.body.message || JSON.stringify(resp.body)) || `HTTP ${resp.status}`;
@@ -6142,20 +6537,25 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Render Campus Voices in Admin Space
     renderAdminVoicesManager();
 
-    // Background refresh Campus Voices from authoritative global storage
-    fetchAllCampusVoices().then(freshData => {
+    // Keep dashboard counts tied to the authorized moderation response.
+    if (!isAdminUser(getCurrentUser())) return;
+    const admin = getCurrentUser();
+    fetchVoicesForCurrentUser().then(freshData => {
+      if (getCurrentUser() !== admin) return;
+      adminVoicesState = freshData ? 'available' : 'unavailable';
       if (freshData && Array.isArray(freshData.voices)) {
         window.__VOICES_GLOBAL = {
           voices: freshData.voices,
           featuredVoiceId: freshData.featuredVoiceId || null
         };
-        renderAdminVoicesManager();
         renderCampusVoices();
       }
-    }).catch(() => {});
+      renderAdminVoicesManager();
+    });
   }
 
   function bindAdminEventListeners() {
+    bindAdminWorkspace({ openProfile: () => openProfileTab('overview'), signOut: handleSecureLogout });
     // Campus Events Admin Listeners
     bindAdminEventsListeners();
 
@@ -6176,9 +6576,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         let allMemories = [...baseMemories, ...customMemories];
         const match = allMemories.find(m => m.id === selVal);
         if (match) {
-          const adminSecret = await ensureAdminSecret();
-          if (!adminSecret) return;
-          const resp = await setPOTWOnServer({ memId: match.id, custom: null, adminSecret });
+          const resp = await setPOTWOnServer({ memId: match.id, custom: null });
           if (resp && resp.ok && resp.body && resp.body.success) {
             window.__POTW_GLOBAL = resp.body.potw || {
               type: 'memory', memId: match.id, title: match.title, imageUrl: match.imageUrl,
@@ -6189,10 +6587,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             showToast(`Set "${match.title}" as Photo of the Week!`, 'success');
           } else if (resp && !resp.ok) {
             if (resp.status === 401) {
-              sessionStorage.removeItem('mulens_admin_secret');
-              showToast('Admin verification failed. Please verify again.', 'danger');
-              return;
-            }
+                  showToast('Your session is invalid or expired. Please sign in again.', 'danger');
+                  return;
+                }
             const serverMsg = resp.body && (resp.body.error || resp.body.message || JSON.stringify(resp.body)) || `HTTP ${resp.status}`;
             showToast(`Server error setting POTW: ${serverMsg}`, 'danger');
           } else {
@@ -6206,31 +6603,21 @@ document.addEventListener('DOMContentLoaded', async () => {
     const resetPotwBtn = document.getElementById('admin-reset-potw-btn');
     if (resetPotwBtn) {
       resetPotwBtn.onclick = async () => {
-        const adminSecret = await ensureAdminSecret();
-        if (!adminSecret) return;
         try {
-          const res = await fetch('/api/set-potw', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-admin-secret': adminSecret },
-            body: JSON.stringify({ action: 'clear' })
-          });
-          if (res.ok) {
+          const resp = await clearPOTWOnServer();
+          if (resp && resp.ok && resp.body && resp.body.success) {
             window.__POTW_GLOBAL = null;
             renderPOTWSection();
             renderAdminSpaceView();
             showToast('Reset Photo of the Week on server successfully.', 'info');
+          } else if (resp && resp.status === 401) {
+            showToast('Your session is invalid or expired. Please sign in again.', 'danger');
           } else {
-            if (res.status === 401) {
-              sessionStorage.removeItem('mulens_admin_secret');
-              showToast('Admin verification failed. Please verify again.', 'danger');
-              return;
-            }
-            let body = {};
-            try { body = await res.json(); } catch (e) { body = { message: await res.text() }; }
-            const msg = body.error || body.message || `HTTP ${res.status}`;
+            const msg = (resp && resp.body && (resp.body.error || resp.body.message)) ||
+              `HTTP ${resp ? resp.status : 0}`;
             showToast(`Server error clearing POTW: ${msg}`, 'danger');
           }
-        } catch (e) {
+        } catch (error) {
           showToast('Failed to clear Photo of the Week on server; no local changes made.', 'danger');
         }
       };
@@ -6264,9 +6651,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           description: description || title
         };
 
-        const adminSecret = await ensureAdminSecret();
-        if (!adminSecret) return;
-        const resp = await setPOTWOnServer({ memId: null, custom: potwObj, adminSecret });
+        const resp = await setPOTWOnServer({ memId: null, custom: potwObj });
         if (resp && resp.ok && resp.body && resp.body.success) {
           window.__POTW_GLOBAL = resp.body.potw || potwObj;
           renderPOTWSection();
@@ -6274,10 +6659,9 @@ document.addEventListener('DOMContentLoaded', async () => {
           showToast('Custom Photo of the Week published successfully!', 'success');
         } else if (resp && !resp.ok) {
           if (resp.status === 401) {
-            sessionStorage.removeItem('mulens_admin_secret');
-            showToast('Admin verification failed. Please verify again.', 'danger');
-            return;
-          }
+                  showToast('Your session is invalid or expired. Please sign in again.', 'danger');
+                  return;
+                }
           const serverMsg = resp.body && (resp.body.error || resp.body.message || JSON.stringify(resp.body)) || `HTTP ${resp.status}`;
           showToast(`Server error publishing custom POTW: ${serverMsg}`, 'danger');
         } else {
@@ -6531,7 +6915,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // 8. Supabase Cloud Sync & Migration Button Listener
     const syncSupabaseBtn = document.getElementById('admin-sync-supabase-btn');
     if (syncSupabaseBtn) {
-      const executeMigration = async (adminSecretKey) => {
+      const executeMigration = async () => {
         try {
           syncSupabaseBtn.disabled = true;
           syncSupabaseBtn.innerHTML = `<span class="spinner-border spinner-border-sm me-2" role="status"></span> Syncing to Supabase...`;
@@ -6539,11 +6923,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
           const result = await migrateIndexedDBToSupabase((current, total, title) => {
             showToast(`Syncing memory [${current}/${total}]: ${title}`, 'info');
-          }, adminSecretKey);
+          });
 
           if (result.success) {
             showToast(`🟢 ${result.message}`, 'success');
-            await fetchMemoriesFromSupabase();
+            await refreshMemoryList();
             renderDynamicDataFromDataTS();
             renderAdminSpaceView();
             renderProfileView();
@@ -6561,50 +6945,29 @@ document.addEventListener('DOMContentLoaded', async () => {
       };
 
       syncSupabaseBtn.onclick = () => {
-        const storedSecret = sessionStorage.getItem('mulens_admin_secret');
-        const adminModalEl = document.getElementById('adminVerificationModal');
-        const secretInput = document.getElementById('adminSecretKeyInput');
-        const errorAlert = document.getElementById('adminVerificationError');
-        const formEl = document.getElementById('admin-verification-form');
-        const submitBtn = document.getElementById('adminVerificationSubmitBtn');
-
-        if (!adminModalEl) {
-          executeMigration(storedSecret || '');
-          return;
-        }
-
-        const modalInstance = (window.bootstrap && bootstrap.Modal)
-          ? bootstrap.Modal.getOrCreateInstance(adminModalEl)
-          : null;
-
-        if (secretInput) secretInput.value = storedSecret || '';
-        if (errorAlert) errorAlert.classList.add('d-none');
-
-        const handleConfirm = async (e) => {
-          if (e) e.preventDefault();
-          const enteredSecret = secretInput ? secretInput.value.trim() : '';
-          if (enteredSecret) {
-            sessionStorage.setItem('mulens_admin_secret', enteredSecret);
-          }
-          if (modalInstance) {
-            modalInstance.hide();
-          }
-          await executeMigration(enteredSecret);
-        };
-
-        if (formEl) formEl.onsubmit = handleConfirm;
-        if (submitBtn) submitBtn.onclick = handleConfirm;
-
-        if (modalInstance) {
-          modalInstance.show();
-        } else {
-          executeMigration(storedSecret || '');
-        }
+        // The migration endpoint independently verifies the Admin role and aal2 MFA.
+        executeMigration();
       };
     }
   }
 
   // Run initial Auth State rendering, submit trigger binding & Routing on load
+    // Restore authenticated user from Supabase.
+  try {
+    const authUser = await getAuthenticatedUser();
+
+    if (authUser && authUser.email_confirmed_at) {
+      activeUser = await completeLoginWithMfa(authUser);
+
+      console.log('[Auth] Supabase session restored.');
+    } else {
+      activeUser = null;
+    }
+
+  } catch (error) {
+    activeUser = null;
+    console.log('[Auth] No verified session available.');
+  }
   renderAuthState();
   bindSubmitMemoriesTriggers();
   bindAdminEventListeners();

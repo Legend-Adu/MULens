@@ -21,6 +21,9 @@
   
   <!-- Custom Stylesheet -->
   <link rel="stylesheet" href="/src/css/style.css">
+  <link rel="stylesheet" href="/src/css/admin-workspace.css">
+  <link rel="stylesheet" href="/src/css/homepage.css">
+  <link rel="stylesheet" href="/src/css/gallery.css">
 </head>
 <body>
 
@@ -51,7 +54,7 @@
         <button class="theme-toggle-btn me-1" id="theme-toggle-mobile" aria-label="Toggle dark mode">
           <i class="bi bi-moon-stars-fill"></i>
         </button>
-        <button class="navbar-toggler text-white border-0" type="button" data-bs-toggle="offcanvas" data-bs-target="#offcanvasNavbar" aria-controls="offcanvasNavbar" aria-label="Toggle navigation">
+        <button class="navbar-toggler text-white border-0" type="button" data-bs-toggle="offcanvas" data-bs-target="#offcanvasNavbar" aria-controls="offcanvasNavbar" aria-expanded="false" aria-label="Toggle navigation">
           <i class="bi bi-list fs-1 text-white"></i>
         </button>
       </div>
@@ -93,13 +96,13 @@
     </div>
     <div class="offcanvas-body">
       <ul class="navbar-nav justify-content-end flex-grow-1 pe-3 mb-4">
-        <li class="nav-item"><a class="nav-link text-dark" href="#hero" data-bs-dismiss="offcanvas">Home</a></li>
-        <li class="nav-item"><a class="nav-link text-dark" href="#featured-memories" data-bs-dismiss="offcanvas">Gallery</a></li>
-        <li class="nav-item"><a class="nav-link text-dark" href="#photo-of-the-week" data-bs-dismiss="offcanvas">Spotlight</a></li>
-        <li class="nav-item"><a class="nav-link text-dark" href="#upcoming-events" data-bs-dismiss="offcanvas">Events</a></li>
-        <li class="nav-item"><a class="nav-link text-warning fw-bold d-none" id="mobile-admin-link" href="#admin" data-bs-dismiss="offcanvas"><i class="bi bi-shield-lock-fill me-1"></i>Admin Panel</a></li>
+        <li class="nav-item"><a class="nav-link text-dark" href="#hero">Home</a></li>
+        <li class="nav-item"><a class="nav-link text-dark" href="#featured-memories">Gallery</a></li>
+        <li class="nav-item"><a class="nav-link text-dark" href="#photo-of-the-week">Spotlight</a></li>
+        <li class="nav-item"><a class="nav-link text-dark" href="#upcoming-events">Events</a></li>
+        <li class="nav-item"><a class="nav-link text-warning fw-bold d-none" id="mobile-admin-link" href="#admin"><i class="bi bi-shield-lock-fill me-1"></i>Admin Panel</a></li>
       </ul>
-      <a href="#featured-memories" class="btn btn-gradient w-100 mb-3" data-bs-dismiss="offcanvas">
+      <a href="#featured-memories" class="btn btn-gradient w-100 mb-3">
         <i class="bi bi-camera"></i> View Campus Memories
       </a>
       <div id="mobile-auth-container" class="pt-3 border-top">
@@ -112,156 +115,103 @@
        HOME PAGE VIEW (#page-home)
        ========================================== -->
   <div id="page-home" class="page-view">
-    <!-- Full-Bleed Immersive Hero Section with Ambient Photography Slider -->
-    <section id="hero" class="hero-section text-center">
-      <!-- High-Res Photography Background Crossfade Slider -->
-      <div class="hero-bg-slider">
-        <div class="hero-bg-slide active" style="background-image: url('https://i.imgur.com/Ic8TgWx.jpeg');"></div>
-        <div class="hero-bg-slide" style="background-image: url('https://images.unsplash.com/photo-1541339907198-e08756dedf3f?q=80&w=1920&auto=format&fit=crop');"></div>
-        <div class="hero-bg-slide" style="background-image: url('https://images.unsplash.com/photo-1523240795612-9a054b0db644?q=80&w=1920&auto=format&fit=crop');"></div>
-        <div class="hero-bg-slide" style="background-image: url('https://images.unsplash.com/photo-1519671482749-fd09be7ccebf?q=80&w=1920&auto=format&fit=crop');"></div>
+    <section id="hero" class="archive-hero" aria-labelledby="hero-title">
+      <div class="archive-hero-media" aria-hidden="true">
+        <img class="archive-hero-image is-current" src="https://i.imgur.com/My2mGop.jpeg" alt="" fetchpriority="high" decoding="async">
       </div>
-      <!-- Dramatic Vignette Gradient Overlay -->
-      <div class="hero-overlay"></div>
-
-      <div class="container hero-content position-relative" data-aos="fade-up">
-        <div class="hero-badge">
-          <i class="bi bi-stars"></i> MU Media Archive
-        </div>
-        <h1 class="hero-title">Where Moments Become <span class="text-gradient">Memories</span></h1>
-        <p class="hero-subtitle">
-          Discover, share, and preserve the vibrant moments that define university life through the eyes of student photographers and storytellers.
-        </p>
-
-        <!-- Minimalist Floating Semi-Transparent Search Bar -->
-        <div class="hero-floating-searchbar text-start mb-4 mx-auto" data-aos="zoom-in" data-aos-delay="200">
-          <form class="d-flex flex-column flex-md-row align-items-center gap-2 p-2">
-            <div class="search-field-wrapper flex-grow-1 w-100 d-flex align-items-center gap-2 px-3 py-2">
-              <i class="bi bi-search text-cyan fs-5"></i>
-              <input type="text" id="hero-search-input" class="hero-search-input w-100" placeholder="Search memories, locations, or photographers..." aria-label="Search campus memories">
-            </div>
-            
-            <div class="search-divider d-none d-md-block"></div>
-
-            <div class="search-field-wrapper d-flex align-items-center gap-2 px-3 py-2 w-100 w-md-auto">
-              <i class="bi bi-funnel-fill text-cyan"></i>
-              <select id="search-event" class="hero-search-select" aria-label="Select Category">
-                <option value="">All Categories</option>
-                <option value="graduation">Graduation</option>
-                <option value="sports">Sports</option>
-                <option value="university_events">University events</option>
-                <option value="rain">Monsoon</option>
-              </select>
-            </div>
-
-            <button type="submit" id="hero-search-btn" class="btn btn-gradient px-4 py-2 text-nowrap w-100 w-md-auto">
-              <i class="bi bi-arrow-right-short fs-4"></i> Search
-            </button>
-          </form>
-
-          <!-- Quick Category Tags Floating Pills -->
-          <div class="hero-quick-tags d-flex align-items-center justify-content-center gap-2 flex-wrap pt-2 pb-1 px-3 border-top border-white-10">
-            <span class="text-white-50 extra-small font-heading me-1"><i class="bi bi-fire text-warning me-1"></i>Trending:</span>
-            <button type="button" class="quick-tag-btn" data-tag="graduation">#Graduation2026</button>
-            <button type="button" class="quick-tag-btn" data-tag="sports">#VarsityChampionship</button>
-            <button type="button" class="quick-tag-btn" data-tag="university_events">#UniversityEvents</button>
-            <button type="button" class="quick-tag-btn" data-tag="rain">#MonsoonRain</button>
+      <div class="archive-hero-inner archive-home-width">
+        <div class="archive-hero-copy">
+          <p class="hero-badge">Metropolitan University Media Archive</p>
+          <h1 class="hero-title" id="hero-title">Where Moments Become <em class="archive-hero-highlight">Memories</em></h1>
+          <p class="hero-subtitle">Explore and preserve university life through the eyes of student photographers and storytellers.</p>
+          <div class="archive-hero-actions">
+            <a href="#featured-memories" class="btn archive-hero-primary">Explore Gallery <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+            <button type="button" class="btn archive-hero-secondary submit-memories-btn-trigger" id="hero-submit-memories-btn"><i class="bi bi-camera" aria-hidden="true"></i> Submit a Memory</button>
           </div>
         </div>
+        <div class="archive-slideshow-control" hidden>
+          <button type="button" class="archive-slideshow-toggle" aria-label="Pause slideshow">
+            <i class="bi bi-pause-fill" aria-hidden="true"></i>
+          </button>
+          <span class="archive-slideshow-tooltip" aria-hidden="true">Pause slideshow</span>
+        </div>
+      </div>
+    </section>
 
-        <!-- Hero Action Links -->
-        <div class="d-flex align-items-center justify-content-center gap-3 flex-wrap">
-          <a href="#featured-memories" class="btn btn-gradient">
-            <i class="bi bi-grid-3x3-gap-fill me-1"></i> Explore Gallery
-          </a>
-          <button type="button" class="btn btn-glass submit-memories-btn-trigger" id="hero-submit-memories-btn">
-            <i class="bi bi-cloud-upload-fill me-1"></i> Submit Memories
+    <section class="archive-home-width archive-tools" aria-label="Search and archive statistics">
+      <div class="archive-search">
+        <form class="archive-search-form" role="search" aria-label="Campus memories">
+          <label class="archive-search-query" for="hero-search-input">
+            <i class="bi bi-search" aria-hidden="true"></i>
+            <span class="visually-hidden">Search campus memories</span>
+            <input type="search" id="hero-search-input" placeholder="Search memories, places or names…">
+          </label>
+          <label class="archive-search-category" for="search-event">
+            <span class="visually-hidden">Select category</span>
+            <select id="search-event">
+              <option value="">All Categories</option>
+            </select>
+            <i class="bi bi-chevron-down" aria-hidden="true"></i>
+          </label>
+          <button type="submit" id="hero-search-btn" class="btn archive-search-submit">Search <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
+        </form>
+        <div class="hero-quick-tags"></div>
+      </div>
+
+      <dl class="archive-stats" aria-label="Public archive statistics">
+        <div class="archive-stat">
+          <i class="bi bi-camera" aria-hidden="true"></i>
+          <dt>Photos Archived</dt>
+          <dd id="stat-count-photos">Loading…</dd>
+        </div>
+        <div class="archive-stat">
+          <i class="bi bi-archive" aria-hidden="true"></i>
+          <dt>Memories Archived</dt>
+          <dd id="stat-count-memories">Loading…</dd>
+        </div>
+        <div class="archive-stat">
+          <i class="bi bi-calendar3" aria-hidden="true"></i>
+          <dt>Upcoming Events</dt>
+          <dd id="stat-count-events">Loading…</dd>
+        </div>
+        <div class="archive-stat">
+          <i class="bi bi-chat-quote" aria-hidden="true"></i>
+          <dt>Campus Voices</dt>
+          <dd id="stat-count-voices">Loading…</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section id="featured-memories" aria-labelledby="gallery-title">
+      <div class="archive-home-width">
+        <div class="gallery-header">
+          <div>
+            <p class="gallery-kicker">Campus Gallery</p>
+            <h2 id="gallery-title">Featured Campus Memories</h2>
+            <p class="gallery-description">Campus life, traditions and events through the eyes of our student photographers.</p>
+          </div>
+          <button type="button" class="btn gallery-upload submit-memories-btn-trigger" id="gallery-upload-photo-btn">
+            <i class="bi bi-camera" aria-hidden="true"></i> Upload Photo / Memory
           </button>
         </div>
-      </div>
-    </section>
 
-    <!-- Featured Statistics Section -->
-    <section class="stats-section">
-      <div class="container max-w-7xl">
-        <div class="row g-4">
-          <div class="col-6 col-md-3" data-aos="fade-up" data-aos-delay="100">
-            <div class="glass-panel stat-card glass-panel-hover">
-              <div class="stat-icon-box">
-                <i class="bi bi-camera"></i>
-              </div>
-              <div class="stat-number" id="stat-count-photos" data-suffix="">0</div>
-              <div class="stat-label">Photos Archived</div>
-            </div>
-          </div>
-
-          <div class="col-6 col-md-3" data-aos="fade-up" data-aos-delay="200">
-            <div class="glass-panel stat-card glass-panel-hover">
-              <div class="stat-icon-box">
-                <i class="bi bi-archive"></i>
-              </div>
-              <div class="stat-number" id="stat-count-memories" data-suffix="">0</div>
-              <div class="stat-label">Memories Archived</div>
-            </div>
-          </div>
-
-          <div class="col-6 col-md-3" data-aos="fade-up" data-aos-delay="300">
-            <div class="glass-panel stat-card glass-panel-hover">
-              <div class="stat-icon-box">
-                <i class="bi bi-calendar3"></i>
-              </div>
-              <div class="stat-number" id="stat-count-events" data-suffix="">0</div>
-              <div class="stat-label">Upcoming Events</div>
-            </div>
-          </div>
-
-          <div class="col-6 col-md-3" data-aos="fade-up" data-aos-delay="400">
-            <div class="glass-panel stat-card glass-panel-hover">
-              <div class="stat-icon-box">
-                <i class="bi bi-chat-quote"></i>
-              </div>
-              <div class="stat-number" id="stat-count-voices" data-suffix="">0</div>
-              <div class="stat-label">Campus Voices</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Featured Memories Section (Pinterest / Unsplash Dynamic Masonry Layout) -->
-    <section id="featured-memories" class="section-padding">
-      <div class="container max-w-7xl">
-        <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3 mb-4" data-aos="fade-up">
-          <div class="section-header text-md-start mb-0">
-            <div class="section-subtitle-pill">
-              <i class="bi bi-images"></i> Campus Gallery
-            </div>
-            <h2 class="section-title">Featured Campus Memories</h2>
-            <p class="section-description mb-0">
-              Handpicked moments captured by student photojournalists highlighting the soul, energy, and traditions of our university campus.
-            </p>
-          </div>
-          <div class="text-nowrap text-md-end">
-            <button type="button" class="btn btn-gradient px-4 py-2 submit-memories-btn-trigger" id="gallery-upload-photo-btn">
-              <i class="bi bi-plus-circle-fill me-2"></i> Upload Photo / Memory
-            </button>
-          </div>
+        <div class="filter-nav" role="group" aria-label="Filter by category">
+          <button type="button" class="filter-btn active" aria-pressed="true" data-filter="all">All Memories</button>
+          <button type="button" class="filter-btn" aria-pressed="false" data-filter="CSE">CSE Department</button>
+          <button type="button" class="filter-btn" aria-pressed="false" data-filter="eee">EEE Department</button>
+          <button type="button" class="filter-btn" aria-pressed="false" data-filter="law">Law Department</button>
+          <button type="button" class="filter-btn" aria-pressed="false" data-filter="bba">BBA Department</button>
+          <button type="button" class="filter-btn" aria-pressed="false" data-filter="english">English Department</button>
+          <button type="button" class="filter-btn" aria-pressed="false" data-filter="university_events">University events</button>
+          <button type="button" class="filter-btn" aria-pressed="false" data-filter="campus">Campus Life</button>
         </div>
 
-        <!-- Filter Category Nav -->
-        <div class="filter-nav mb-5" data-aos="fade-up" data-aos-delay="100">
-          <button class="filter-btn active" data-filter="all">All Memories</button>
-          <button class="filter-btn" data-filter="CSE">CSE Department</button>
-          <button class="filter-btn" data-filter="eee">EEE Department</button>
-          <button class="filter-btn" data-filter="law">Law Department</button>
-          <button class="filter-btn" data-filter="bba">BBA Department</button>
-          <button class="filter-btn" data-filter="english">English Department</button>
-          <button class="filter-btn" data-filter="university_events">University events</button>
-          <button class="filter-btn" data-filter="campus">Campus Life</button>
+        <p class="gallery-feedback visually-hidden" id="gallery-feedback" role="status">Loading campus memories…</p>
+        <div class="gallery-masonry-grid" id="gallery-masonry-grid" aria-busy="true">
+          <div class="gallery-skeleton" aria-hidden="true"></div>
+          <div class="gallery-skeleton" aria-hidden="true"></div>
+          <div class="gallery-skeleton" aria-hidden="true"></div>
         </div>
-
-        <!-- Dynamic Pinterest-Style Masonry Grid -->
-        <div class="gallery-masonry-grid" id="gallery-masonry-grid"></div>
       </div>
     </section>
 
@@ -747,7 +697,7 @@
                 <div class="col-md-6">
                   <label class="form-label small fw-semibold">Password *</label>
                   <div class="auth-input-group">
-                    <input type="password" id="regPasswordVal" class="form-control" placeholder="Min 6 characters" minlength="6" required>
+                    <input type="password" id="regPasswordVal" class="form-control" placeholder="Min 8 characters" minlength="8" required>
                     <i class="bi bi-lock auth-icon"></i>
                     <button type="button" class="password-toggle-btn"><i class="bi bi-eye"></i></button>
                   </div>
@@ -755,7 +705,7 @@
                 <div class="col-md-6">
                   <label class="form-label small fw-semibold">Confirm Password *</label>
                   <div class="auth-input-group">
-                    <input type="password" id="regConfirmPasswordVal" class="form-control" placeholder="Re-enter password" minlength="6" required>
+                    <input type="password" id="regConfirmPasswordVal" class="form-control" placeholder="Re-enter password" minlength="8" required>
                     <i class="bi bi-shield-lock auth-icon"></i>
                     <button type="button" class="password-toggle-btn"><i class="bi bi-eye"></i></button>
                   </div>
@@ -1367,87 +1317,162 @@
        ADMIN CONTROL CENTER PAGE VIEW (#page-admin)
        ========================================== -->
   <div id="page-admin" class="page-view d-none">
-    <div class="container max-w-7xl pt-nav py-5">
-      <!-- Admin Header Banner -->
-      <div class="glass-panel p-4 mb-4 bg-gradient">
-        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
-          <div class="d-flex align-items-center gap-3">
-            <div class="brand-icon-wrapper bg-warning text-dark fs-3 rounded-circle d-flex align-items-center justify-content-center shadow-sm" style="width: 56px; height: 56px;">
-              <i class="bi bi-shield-lock-fill"></i>
-            </div>
-            <div>
-              <div class="d-flex align-items-center gap-2">
-                <h3 class="font-heading fw-bold mb-0">Admin Control Center</h3>
-                <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Admin Master Access</span>
-              </div>
-              <p class="text-muted small mb-0">Manage gallery photos, delete any memory, change Photo of the Week, add video stories & customize site content.</p>
-            </div>
+    <div class="admin-shell">
+      <aside class="admin-sidebar offcanvas-lg offcanvas-start" id="adminNavigation" tabindex="-1" aria-labelledby="admin-brand-name">
+        <div class="admin-sidebar-brand">
+          <span class="brand-icon-wrapper admin-brand-icon" aria-hidden="true"><i class="bi bi-camera2"></i></span>
+          <div>
+            <div id="admin-brand-name"><span class="brand-m">M</span><span class="brand-u">U</span><span class="brand-lens">Lens</span></div>
+            <div class="admin-brand-subtitle">Admin workspace</div>
           </div>
-          <div class="d-flex align-items-center gap-2">
-            <button class="btn btn-primary btn-sm rounded-pill" data-bs-toggle="modal" data-bs-target="#uploadAlbumModal">
-              <i class="bi bi-plus-circle-fill me-1"></i> Add New Memory
-            </button>
-            <a href="#featured-memories" class="btn btn-outline-secondary btn-sm rounded-pill">
-              <i class="bi bi-eye-fill me-1"></i> View Live Site
-            </a>
-          </div>
+          <button class="btn-close btn-close-white d-lg-none ms-auto" type="button" data-bs-dismiss="offcanvas" data-bs-target="#adminNavigation" aria-label="Close admin navigation"></button>
         </div>
-      </div>
+        <nav class="admin-sidebar-scroll" aria-label="Admin navigation">
+          <div class="nav nav-pills admin-nav" id="adminTabs" role="tablist" aria-label="Admin sections" aria-orientation="vertical">
+            <div class="admin-nav-label" role="presentation">Content management</div>
+            <button class="nav-link active" id="admin-tab-overview" data-bs-toggle="pill" data-bs-target="#admin-pane-overview" data-admin-title="Overview" type="button" role="tab" aria-controls="admin-pane-overview" aria-selected="true">
+              <i class="bi bi-grid-1x2" aria-hidden="true"></i><span>Overview</span>
+            </button>
+            <button class="nav-link" id="admin-tab-pending" data-bs-toggle="pill" data-bs-target="#admin-pane-pending" data-admin-title="Pending Submissions" type="button" role="tab" aria-controls="admin-pane-pending" aria-selected="false" tabindex="-1">
+              <i class="bi bi-inbox" aria-hidden="true"></i><span>Pending Submissions</span><span class="admin-nav-count" id="admin-pending-count-badge">—</span>
+            </button>
+            <button class="nav-link" id="admin-tab-photos" data-bs-toggle="pill" data-bs-target="#admin-pane-photos" data-admin-title="All Photos &amp; Albums" type="button" role="tab" aria-controls="admin-pane-photos" aria-selected="false" tabindex="-1">
+              <i class="bi bi-images" aria-hidden="true"></i><span>All Photos &amp; Albums</span><span class="admin-nav-count" id="admin-total-photos-count">—</span>
+            </button>
+            <button class="nav-link" id="admin-tab-potw" data-bs-toggle="pill" data-bs-target="#admin-pane-potw" data-admin-title="Photo of the Week" type="button" role="tab" aria-controls="admin-pane-potw" aria-selected="false" tabindex="-1">
+              <i class="bi bi-award" aria-hidden="true"></i><span>Photo of the Week</span>
+            </button>
+            <button class="nav-link" id="admin-tab-videos" data-bs-toggle="pill" data-bs-target="#admin-pane-videos" data-admin-title="Add Video / Story" type="button" role="tab" aria-controls="admin-pane-videos" aria-selected="false" tabindex="-1">
+              <i class="bi bi-play-btn" aria-hidden="true"></i><span>Add Video / Story</span>
+            </button>
+            <div class="admin-nav-label" role="presentation">Community</div>
+            <button class="nav-link" id="admin-tab-voices" data-bs-toggle="pill" data-bs-target="#admin-pane-voices" data-admin-title="Campus Voices" type="button" role="tab" aria-controls="admin-pane-voices" aria-selected="false" tabindex="-1">
+              <i class="bi bi-chat-left-text" aria-hidden="true"></i><span>Campus Voices</span><span class="admin-nav-count" id="admin-voices-count-badge">—</span>
+            </button>
+            <button class="nav-link" id="admin-tab-events" data-bs-toggle="pill" data-bs-target="#admin-pane-events" data-admin-title="Campus Events" type="button" role="tab" aria-controls="admin-pane-events" aria-selected="false" tabindex="-1">
+              <i class="bi bi-calendar3" aria-hidden="true"></i><span>Campus Events</span><span class="admin-nav-count" id="admin-events-count-badge">—</span>
+            </button>
+            <div class="admin-nav-label" role="presentation">System</div>
+            <button class="nav-link" id="admin-tab-config" data-bs-toggle="pill" data-bs-target="#admin-pane-config" data-admin-title="Site Info &amp; Counters" type="button" role="tab" aria-controls="admin-pane-config" aria-selected="false" tabindex="-1">
+              <i class="bi bi-sliders2" aria-hidden="true"></i><span>Site Info &amp; Counters</span>
+            </button>
+            <button class="nav-link" id="admin-tab-backup" data-bs-toggle="pill" data-bs-target="#admin-pane-backup" data-admin-title="Archive Backup" type="button" role="tab" aria-controls="admin-pane-backup" aria-selected="false" tabindex="-1">
+              <i class="bi bi-database" aria-hidden="true"></i><span>Archive Backup</span>
+            </button>
+          </div>
+        </nav>
+        <div class="admin-sidebar-footer">
+          <a href="#home" id="admin-view-site"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>View Live Website</a>
+        </div>
+      </aside>
 
-      <!-- Admin Tabs Navigation -->
-      <ul class="nav nav-pills custom-admin-tabs mb-4 p-2 bg-body-tertiary rounded-3 border" id="adminTabs" role="tablist">
-        <li class="nav-item" role="presentation">
-          <button class="nav-link active fw-bold small" id="admin-tab-pending" data-bs-toggle="pill" data-bs-target="#admin-pane-pending" type="button" role="tab">
-            <i class="bi bi-clock-history me-1 text-warning"></i> Pending Submissions (<span id="admin-pending-count-badge" class="badge bg-warning text-dark ms-1">0</span>)
-          </button>
-        </li>
-        <li class="nav-item" role="presentation">
-          <button class="nav-link fw-bold small" id="admin-tab-potw" data-bs-toggle="pill" data-bs-target="#admin-pane-potw" type="button" role="tab">
-            <i class="bi bi-award-fill me-1 text-warning"></i> Photo of the Week
-          </button>
-        </li>
-        <li class="nav-item" role="presentation">
-          <button class="nav-link fw-bold small" id="admin-tab-photos" data-bs-toggle="pill" data-bs-target="#admin-pane-photos" type="button" role="tab">
-            <i class="bi bi-images me-1 text-info"></i> All Photos & Albums (<span id="admin-total-photos-count">0</span>)
-          </button>
-        </li>
-        <li class="nav-item" role="presentation">
-          <button class="nav-link fw-bold small" id="admin-tab-videos" data-bs-toggle="pill" data-bs-target="#admin-pane-videos" type="button" role="tab">
-            <i class="bi bi-play-btn-fill me-1 text-danger"></i> Add Video / Story
-          </button>
-        </li>
-        <li class="nav-item" role="presentation">
-          <button class="nav-link fw-bold small" id="admin-tab-config" data-bs-toggle="pill" data-bs-target="#admin-pane-config" type="button" role="tab">
-            <i class="bi bi-sliders me-1 text-primary"></i> Site Info & Counters
-          </button>
-        </li>
-        <li class="nav-item" role="presentation">
-          <button class="nav-link fw-bold small" id="admin-tab-events" data-bs-toggle="pill" data-bs-target="#admin-pane-events" type="button" role="tab">
-            <i class="bi bi-calendar-event-fill me-1 text-success"></i> Campus Events (<span id="admin-events-count-badge">0</span>)
-          </button>
-        </li>
-        <li class="nav-item" role="presentation">
-          <button class="nav-link fw-bold small" id="admin-tab-voices" data-bs-toggle="pill" data-bs-target="#admin-pane-voices" type="button" role="tab">
-            <i class="bi bi-chat-quote-fill me-1 text-primary"></i> Campus Voices (<span id="admin-voices-count-badge">0</span>)
-          </button>
-        </li>
-        <li class="nav-item" role="presentation">
-          <button class="nav-link fw-bold small" id="admin-tab-backup" data-bs-toggle="pill" data-bs-target="#admin-pane-backup" type="button" role="tab">
-            <i class="bi bi-database-fill-gear me-1 text-primary"></i> Archive Backup
-          </button>
-        </li>
-      </ul>
+      <main class="admin-workspace" aria-label="Admin dashboard">
+        <header class="admin-topbar">
+          <div class="admin-topbar-context">
+            <button class="admin-icon-button d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#adminNavigation" aria-controls="adminNavigation" aria-expanded="false" aria-label="Open admin navigation">
+              <i class="bi bi-list" aria-hidden="true"></i>
+            </button>
+            <div class="admin-breadcrumb">
+              <span class="admin-breadcrumb-root">Workspace</span>
+              <i class="bi bi-chevron-right admin-breadcrumb-root" aria-hidden="true"></i>
+              <span id="admin-current-section">Overview</span>
+            </div>
+          </div>
+          <div class="admin-topbar-actions">
+            <button class="admin-icon-button" type="button" id="admin-theme-toggle" aria-label="Toggle dark mode" aria-pressed="false">
+              <i class="bi bi-moon-stars-fill" aria-hidden="true"></i>
+            </button>
+            <div class="dropdown">
+              <button class="admin-account-button" type="button" id="admin-account-menu" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Admin account">
+                <span class="admin-account-avatar">
+                  <i class="bi bi-person" aria-hidden="true"></i>
+                  <img id="admin-account-avatar" alt="" hidden>
+                </span>
+                <span id="admin-account-name" class="admin-account-name"></span>
+                <i class="bi bi-chevron-down admin-account-chevron" aria-hidden="true"></i>
+              </button>
+              <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="admin-account-menu">
+                <li class="admin-account-role" id="admin-account-role" hidden><i class="bi bi-shield-check" aria-hidden="true"></i> Administrator</li>
+                <li><button class="dropdown-item" type="button" id="admin-account-profile"><i class="bi bi-person-circle" aria-hidden="true"></i> My Profile</button></li>
+                <li><hr class="dropdown-divider"></li>
+                <li><button class="dropdown-item text-danger" type="button" id="admin-account-logout"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Sign out</button></li>
+              </ul>
+            </div>
+          </div>
+        </header>
 
-      <!-- Admin Tab Content Panes -->
-      <div class="tab-content" id="adminTabsContent">
+        <div class="tab-content admin-content" id="adminTabsContent">
+          <section class="tab-pane show active" id="admin-pane-overview" role="tabpanel" aria-labelledby="admin-tab-overview" tabindex="0">
+            <div class="admin-page-heading">
+              <div>
+                <h1>Admin Overview</h1>
+                <p>Manage campus content and review submissions in one place.</p>
+              </div>
+              <button class="btn btn-primary admin-add-memory submit-memories-btn-trigger" type="button" data-bs-toggle="modal" data-bs-target="#uploadAlbumModal">
+                <i class="bi bi-plus-lg" aria-hidden="true"></i> Add New Memory
+              </button>
+            </div>
+            <div class="admin-metrics" aria-label="Workspace totals">
+              <div class="admin-metric admin-metric--memories">
+                <div class="admin-metric-top"><span>Total memories</span><i class="bi bi-images" aria-hidden="true"></i></div>
+                <strong id="admin-overview-memories" data-state="loading" aria-live="polite">Loading…</strong>
+                <span class="admin-metric-note">Gallery and local archive</span>
+              </div>
+              <div class="admin-metric admin-metric--pending">
+                <div class="admin-metric-top"><span>Pending submissions</span><i class="bi bi-inbox" aria-hidden="true"></i></div>
+                <strong id="admin-overview-pending" data-state="loading" aria-live="polite">Loading…</strong>
+                <span class="admin-metric-note">Current memory review queue</span>
+              </div>
+              <div class="admin-metric admin-metric--voices">
+                <div class="admin-metric-top"><span>Pending Campus Voices</span><i class="bi bi-chat-left-text" aria-hidden="true"></i></div>
+                <strong id="admin-overview-voices" data-state="loading" aria-live="polite">Loading…</strong>
+                <span class="admin-metric-note">Awaiting moderation</span>
+              </div>
+              <div class="admin-metric admin-metric--events">
+                <div class="admin-metric-top"><span>Campus events</span><i class="bi bi-calendar3" aria-hidden="true"></i></div>
+                <strong id="admin-overview-events" data-state="loading" aria-live="polite">Loading…</strong>
+                <span class="admin-metric-note">Across the campus calendar</span>
+              </div>
+            </div>
+
+            <div class="admin-overview-columns">
+              <section class="admin-panel admin-overview-panel" aria-labelledby="admin-overview-queue-title">
+                <div class="admin-overview-panel-header">
+                  <div>
+                    <h2 id="admin-overview-queue-title">Pending moderation</h2>
+                    <p>Recent submissions in the memory review queue.</p>
+                  </div>
+                  <button type="button" class="btn btn-outline-primary admin-queue-link" data-admin-goto="pending">View queue <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
+                </div>
+                <div id="admin-overview-queue" aria-live="polite" aria-busy="true">
+                  <p class="admin-overview-empty">Loading submissions…</p>
+                </div>
+              </section>
+              <section class="admin-panel admin-overview-panel" aria-labelledby="admin-overview-actions-title">
+                <div class="admin-overview-panel-header">
+                  <div>
+                    <h2 id="admin-overview-actions-title">Quick actions</h2>
+                    <p>Jump to frequently used tools.</p>
+                  </div>
+                </div>
+                <div class="admin-quick-actions">
+                  <button type="button" data-admin-goto="photos"><i class="bi bi-images" aria-hidden="true"></i><span>Manage photos &amp; albums</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+                  <button type="button" data-admin-goto="potw"><i class="bi bi-award" aria-hidden="true"></i><span>Set Photo of the Week</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+                  <button type="button" data-admin-goto="voices"><i class="bi bi-chat-left-text" aria-hidden="true"></i><span>Moderate Campus Voices</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+                  <button type="button" data-admin-goto="events"><i class="bi bi-calendar3" aria-hidden="true"></i><span>Manage campus events</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+                </div>
+              </section>
+            </div>
+          </section>
 
         <!-- Pane 0: Pending Submissions Moderation Queue -->
-        <div class="tab-pane fade show active" id="admin-pane-pending" role="tabpanel">
-          <div class="glass-panel p-4 mb-4">
+        <div class="tab-pane" id="admin-pane-pending" role="tabpanel" aria-labelledby="admin-tab-pending" tabindex="0">
+          <div class="admin-page-heading"><div><h1>Pending Submissions</h1><p>Review uploaded memories and decide what appears in the gallery.</p></div></div>
+          <div class="admin-panel p-4 mb-4">
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
               <div>
-                <h5 class="fw-bold font-heading mb-1"><i class="bi bi-shield-check text-warning me-2"></i> Pending Submissions Moderation Queue</h5>
-                <p class="text-muted extra-small mb-0">Review user uploaded photography and media albums before publishing them publicly to MULens.</p>
+                <h5 class="fw-bold font-heading mb-1">Submission queue</h5>
+                <p class="text-muted extra-small mb-0">Review submitted photography and albums before they appear in the public gallery.</p>
               </div>
               <div class="d-flex align-items-center gap-2">
                 <span class="badge bg-warning-subtle text-warning border border-warning-subtle px-3 py-2 rounded-pill small fw-bold">
@@ -1456,18 +1481,19 @@
               </div>
             </div>
 
-            <div id="admin-pending-submissions-list" class="row g-4">
+            <div id="admin-pending-submissions-list" class="row g-3">
               <!-- Dynamically populated pending cards -->
             </div>
           </div>
         </div>
         
         <!-- Pane 1: Photo of the Week Manager -->
-        <div class="tab-pane fade" id="admin-pane-potw" role="tabpanel">
-          <div class="row g-4">
+        <div class="tab-pane" id="admin-pane-potw" role="tabpanel" aria-labelledby="admin-tab-potw" tabindex="0">
+          <div class="admin-page-heading"><div><h1>Photo of the Week</h1><p>Choose the photo featured on the public website.</p></div></div>
+          <div class="row g-3">
             <!-- Active POTW Preview Card -->
             <div class="col-lg-5">
-              <div class="glass-panel p-4 h-100">
+              <div class="admin-panel p-4 h-100">
                 <h5 class="fw-bold font-heading mb-3"><i class="bi bi-trophy-fill text-warning me-2"></i> Current Photo of the Week</h5>
                 <div id="admin-active-potw-preview" class="rounded-3 overflow-hidden border shadow-sm position-relative mb-3 bg-black" style="min-height: 220px;">
                   <!-- Rendered dynamically -->
@@ -1480,12 +1506,12 @@
 
             <!-- POTW Editor / Picker Form -->
             <div class="col-lg-7">
-              <div class="glass-panel p-4">
+              <div class="admin-panel p-4">
                 <h5 class="fw-bold font-heading mb-3"><i class="bi bi-pencil-square me-2 text-primary"></i> Change Photo of the Week</h5>
                 
                 <!-- Quick Select From Existing Memories -->
                 <div class="mb-4 p-3 bg-body-tertiary rounded-3 border">
-                  <label class="form-label fw-bold extra-small text-uppercase text-muted">Quick Pick From Published Gallery Memories</label>
+                  <label class="form-label fw-bold extra-small text-uppercase text-muted" for="admin-potw-select-memory">Quick Pick From Published Gallery Memories</label>
                   <div class="input-group">
                     <select class="form-select" id="admin-potw-select-memory">
                       <option value="">-- Choose a photo/album from live gallery --</option>
@@ -1499,31 +1525,31 @@
                 <form id="admin-custom-potw-form" class="mt-3">
                   <div class="row g-3">
                     <div class="col-md-12">
-                      <label class="form-label small fw-bold">Photo Title</label>
+                      <label class="form-label small fw-bold" for="adminPotwTitle">Photo Title</label>
                       <input type="text" class="form-control" id="adminPotwTitle" placeholder="e.g. Sunset Reflections Over Main Quad" required>
                     </div>
                     <div class="col-md-12">
-                      <label class="form-label small fw-bold">Image URL</label>
+                      <label class="form-label small fw-bold" for="adminPotwImageUrl">Image URL</label>
                       <input type="url" class="form-control" id="adminPotwImageUrl" placeholder="https://images.unsplash.com/..." required>
                     </div>
                     <div class="col-md-6">
-                      <label class="form-label small fw-bold">Photographer Name</label>
+                      <label class="form-label small fw-bold" for="adminPotwAuthorName">Photographer Name</label>
                       <input type="text" class="form-control" id="adminPotwAuthorName" placeholder="Elena Rostova '26">
                     </div>
                     <div class="col-md-6">
-                      <label class="form-label small fw-bold">Photographer Role/Department</label>
+                      <label class="form-label small fw-bold" for="adminPotwAuthorRole">Photographer Role/Department</label>
                       <input type="text" class="form-control" id="adminPotwAuthorRole" placeholder="Senior Photojournalist">
                     </div>
                     <div class="col-md-6">
-                      <label class="form-label small fw-bold">Location / Landmark</label>
+                      <label class="form-label small fw-bold" for="adminPotwLocation">Location / Landmark</label>
                       <input type="text" class="form-control" id="adminPotwLocation" placeholder="Central Quadrangle">
                     </div>
                     <div class="col-md-6">
-                      <label class="form-label small fw-bold">Badge / Week Label</label>
+                      <label class="form-label small fw-bold" for="adminPotwBadge">Badge / Week Label</label>
                       <input type="text" class="form-control" id="adminPotwBadge" placeholder="Winner • Week 18">
                     </div>
                     <div class="col-md-12">
-                      <label class="form-label small fw-bold">Quote / Story Caption</label>
+                      <label class="form-label small fw-bold" for="adminPotwQuote">Quote / Story Caption</label>
                       <textarea class="form-control" id="adminPotwQuote" rows="3" placeholder="Describe why this photograph was selected..."></textarea>
                     </div>
                   </div>
@@ -1537,21 +1563,23 @@
         </div>
 
         <!-- Pane 2: Manage All Photos & Albums Table -->
-        <div class="tab-pane fade" id="admin-pane-photos" role="tabpanel">
-          <div class="glass-panel p-4">
+        <div class="tab-pane" id="admin-pane-photos" role="tabpanel" aria-labelledby="admin-tab-photos" tabindex="0">
+          <div class="admin-page-heading"><div><h1>All Photos &amp; Albums</h1><p>Find, review, and manage memories in the campus archive.</p></div></div>
+          <div class="admin-panel p-4">
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
               <div>
-                <h5 class="fw-bold font-heading mb-0"><i class="bi bi-grid-3x3-gap-fill text-info me-2"></i> All Published Gallery Photos & Albums</h5>
-                <p class="text-muted extra-small mb-0">Delete any photo or album instantly, or edit details in real-time.</p>
+                <h5 class="fw-bold font-heading mb-0"><i class="bi bi-grid-3x3-gap-fill text-info me-2"></i> Media library</h5>
+                <p class="text-muted extra-small mb-0">Search memories, review their status, and manage gallery content.</p>
               </div>
               <div class="d-flex align-items-center gap-2">
-                <input type="text" class="form-control form-control-sm" id="admin-photo-search-input" placeholder="Search by title, department, photographer..." style="width: 250px;">
+                <input type="text" class="form-control form-control-sm" id="admin-photo-search-input" placeholder="Search photos and albums" aria-label="Search photos and albums">
               </div>
             </div>
 
-            <div class="table-responsive">
+            <p class="small text-muted d-none" id="admin-photos-source-notice" role="status">The cloud memory list is unavailable. The library can still show cached and local items.</p>
+            <div class="table-responsive admin-table-scroll" tabindex="0" role="region" aria-label="Photos and albums table">
               <table class="table table-hover align-middle extra-small">
-                <thead class="table-dark">
+                <thead class="admin-table-head">
                   <tr>
                     <th scope="col" style="width: 70px;">Thumbnail</th>
                     <th scope="col">Title & Category</th>
@@ -1570,17 +1598,18 @@
         </div>
 
         <!-- Pane 3: Add Video Story / Custom Memory -->
-        <div class="tab-pane fade" id="admin-pane-videos" role="tabpanel">
-          <div class="glass-panel p-4 max-w-3xl mx-auto">
+        <div class="tab-pane" id="admin-pane-videos" role="tabpanel" aria-labelledby="admin-tab-videos" tabindex="0">
+          <div class="admin-page-heading"><div><h1>Add Video / Story</h1><p>Add a video or story to the local media archive.</p></div></div>
+          <div class="admin-panel p-4 max-w-3xl mx-auto">
             <h5 class="fw-bold font-heading mb-3"><i class="bi bi-camera-reels-fill text-danger me-2"></i> Add Video Story or New Memory</h5>
             <form id="admin-add-video-form">
               <div class="row g-3">
                 <div class="col-md-8">
-                  <label class="form-label small fw-bold">Title</label>
+                  <label class="form-label small fw-bold" for="adminVideoTitle">Title</label>
                   <input type="text" class="form-control" id="adminVideoTitle" placeholder="e.g. Annual Sports Festival Highlights Video" required>
                 </div>
                 <div class="col-md-4">
-                  <label class="form-label small fw-bold">Category / Department</label>
+                  <label class="form-label small fw-bold" for="adminVideoCategory">Category / Department</label>
                   <select class="form-select" id="adminVideoCategory">
                     <option value="CSE">CSE Department</option>
                     <option value="eee">EEE Department</option>
@@ -1592,19 +1621,19 @@
                   </select>
                 </div>
                 <div class="col-md-12">
-                  <label class="form-label small fw-bold">Cover Thumbnail Image URL or Video URL</label>
+                  <label class="form-label small fw-bold" for="adminVideoUrl">Cover Thumbnail Image URL or Video URL</label>
                   <input type="url" class="form-control" id="adminVideoUrl" placeholder="https://images.unsplash.com/... or video thumbnail URL" required>
                 </div>
                 <div class="col-md-6">
-                  <label class="form-label small fw-bold">Photographer / Creator Name</label>
+                  <label class="form-label small fw-bold" for="adminVideoAuthor">Photographer / Creator Name</label>
                   <input type="text" class="form-control" id="adminVideoAuthor" placeholder="Media Club Crew">
                 </div>
                 <div class="col-md-6">
-                  <label class="form-label small fw-bold">Location</label>
+                  <label class="form-label small fw-bold" for="adminVideoLocation">Location</label>
                   <input type="text" class="form-control" id="adminVideoLocation" placeholder="Main Auditorium Grounds">
                 </div>
                 <div class="col-md-12">
-                  <label class="form-label small fw-bold">Story Description</label>
+                  <label class="form-label small fw-bold" for="adminVideoDesc">Story Description</label>
                   <textarea class="form-control" id="adminVideoDesc" rows="3" placeholder="Write a short summary of this story or video release..."></textarea>
                 </div>
               </div>
@@ -1616,48 +1645,49 @@
         </div>
 
         <!-- Pane 4: Website General Config & Counters -->
-        <div class="tab-pane fade" id="admin-pane-config" role="tabpanel">
-          <div class="glass-panel p-4 max-w-3xl mx-auto">
+        <div class="tab-pane" id="admin-pane-config" role="tabpanel" aria-labelledby="admin-tab-config" tabindex="0">
+          <div class="admin-page-heading"><div><h1>Site Info &amp; Counters</h1><p>Edit homepage information and display counters.</p></div></div>
+          <div class="admin-panel p-4 max-w-3xl mx-auto">
             <h5 class="fw-bold font-heading mb-3"><i class="bi bi-sliders text-primary me-2"></i> Website Branding & Live Counters</h5>
             <form id="admin-site-config-form">
               <div class="row g-3">
                 <div class="col-md-6">
-                  <label class="form-label small fw-bold">Website Name</label>
+                  <label class="form-label small fw-bold" for="adminCfgAppName">Website Name</label>
                   <input type="text" class="form-control" id="adminCfgAppName" value="MULens">
                 </div>
                 <div class="col-md-6">
-                  <label class="form-label small fw-bold">Hero Archive Badge Text</label>
+                  <label class="form-label small fw-bold" for="adminCfgBadge">Hero Archive Badge Text</label>
                   <input type="text" class="form-control" id="adminCfgBadge" value="Official Campus Photography Archive">
                 </div>
                 <div class="col-md-12">
-                  <label class="form-label small fw-bold">Hero Title Prefix</label>
+                  <label class="form-label small fw-bold" for="adminCfgHeroTitle">Hero Title Prefix</label>
                   <input type="text" class="form-control" id="adminCfgHeroTitle" value="Capturing Every Angle Of">
                 </div>
                 <div class="col-md-12">
-                  <label class="form-label small fw-bold">Hero Highlight Text</label>
+                  <label class="form-label small fw-bold" for="adminCfgHeroHighlight">Hero Highlight Text</label>
                   <input type="text" class="form-control" id="adminCfgHeroHighlight" value="University Life & Memories">
                 </div>
                 <div class="col-md-12">
-                  <label class="form-label small fw-bold">Hero Subtitle</label>
+                  <label class="form-label small fw-bold" for="adminCfgHeroSubtitle">Hero Subtitle</label>
                   <textarea class="form-control" id="adminCfgHeroSubtitle" rows="2">Discover, share, and preserve high-resolution moments, departmental events, and student photojournalism across Metro University.</textarea>
                 </div>
 
                 <hr class="my-4">
                 <h6 class="fw-bold text-uppercase extra-small text-muted mb-2">Live Statistic Counters Override</h6>
                 <div class="col-6 col-md-3">
-                  <label class="form-label extra-small fw-bold">Photos Count</label>
+                  <label class="form-label extra-small fw-bold" for="adminStatPhotos">Photos Count</label>
                   <input type="number" class="form-control form-control-sm" id="adminStatPhotos" value="48500">
                 </div>
                 <div class="col-6 col-md-3">
-                  <label class="form-label extra-small fw-bold">Videos Count</label>
+                  <label class="form-label extra-small fw-bold" for="adminStatVideos">Videos Count</label>
                   <input type="number" class="form-control form-control-sm" id="adminStatVideos" value="1200">
                 </div>
                 <div class="col-6 col-md-3">
-                  <label class="form-label extra-small fw-bold">Events Count</label>
+                  <label class="form-label extra-small fw-bold" for="adminStatEvents">Events Count</label>
                   <input type="number" class="form-control form-control-sm" id="adminStatEvents" value="350">
                 </div>
                 <div class="col-6 col-md-3">
-                  <label class="form-label extra-small fw-bold">Contributors</label>
+                  <label class="form-label extra-small fw-bold" for="adminStatContributors">Contributors</label>
                   <input type="number" class="form-control form-control-sm" id="adminStatContributors" value="850">
                 </div>
               </div>
@@ -1669,8 +1699,9 @@
         </div>
 
         <!-- Pane 5: Archive Backup & Restore -->
-        <div class="tab-pane fade" id="admin-pane-backup" role="tabpanel">
-          <div class="glass-panel p-4 mb-4">
+        <div class="tab-pane" id="admin-pane-backup" role="tabpanel" aria-labelledby="admin-tab-backup" tabindex="0">
+          <div class="admin-page-heading"><div><h1>Archive Backup</h1><p>Export, restore, or sync the media archive.</p></div></div>
+          <div class="admin-panel p-4 mb-4">
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
               <div>
                 <h5 class="fw-bold font-heading mb-1"><i class="bi bi-database-fill-gear text-primary me-2"></i> Archive Backup & Migration</h5>
@@ -1783,8 +1814,9 @@
         </div>
 
         <!-- Pane 6: Manage Campus Events -->
-        <div class="tab-pane fade" id="admin-pane-events" role="tabpanel">
-          <div class="glass-panel p-4 mb-4">
+        <div class="tab-pane" id="admin-pane-events" role="tabpanel" aria-labelledby="admin-tab-events" tabindex="0">
+          <div class="admin-page-heading"><div><h1>Campus Events</h1><p>Manage the campus calendar and event listings.</p></div></div>
+          <div class="admin-panel p-4 mb-4">
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
               <div>
                 <h5 class="fw-bold font-heading mb-1"><i class="bi bi-calendar-event-fill text-success me-2"></i> Manage Campus Events</h5>
@@ -1819,9 +1851,9 @@
             </div>
 
             <!-- Events Table -->
-            <div class="table-responsive">
+            <div class="table-responsive admin-table-scroll" tabindex="0" role="region" aria-label="Campus events table">
               <table class="table table-hover align-middle extra-small">
-                <thead class="table-dark">
+                <thead class="admin-table-head">
                   <tr>
                     <th scope="col" style="width: 70px;">Banner</th>
                     <th scope="col">Event Title & Category</th>
@@ -1847,8 +1879,9 @@
         </div>
 
         <!-- Pane 6: Campus Voices Moderation & Curation -->
-        <div class="tab-pane fade" id="admin-pane-voices" role="tabpanel">
-          <div class="glass-panel p-4 mb-4">
+        <div class="tab-pane" id="admin-pane-voices" role="tabpanel" aria-labelledby="admin-tab-voices" tabindex="0">
+          <div class="admin-page-heading"><div><h1>Campus Voices</h1><p>Review submissions and manage featured voices.</p></div></div>
+          <div class="admin-panel p-4 mb-4">
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
               <div>
                 <h5 class="fw-bold font-heading mb-1"><i class="bi bi-chat-quote-fill text-primary me-2"></i> Campus Voices Moderation & Curation</h5>
@@ -1880,15 +1913,15 @@
               <div class="col-md-5">
                 <div class="input-group input-group-sm">
                   <span class="input-group-text bg-body-secondary"><i class="bi bi-search"></i></span>
-                  <input type="text" id="admin-voices-search-input" class="form-control" placeholder="Search by text, author, department...">
+                  <input type="text" id="admin-voices-search-input" aria-label="Search Campus Voices" class="form-control" placeholder="Search by text, author, department...">
                 </div>
               </div>
             </div>
 
             <!-- Voices Table / List -->
-            <div class="table-responsive">
+            <div class="table-responsive admin-table-scroll" tabindex="0" role="region" aria-label="Campus Voices table">
               <table class="table table-hover align-middle extra-small">
-                <thead class="table-dark">
+                <thead class="admin-table-head">
                   <tr>
                     <th scope="col" style="width: 130px;">Category</th>
                     <th scope="col">Voice / Thought</th>
@@ -1905,6 +1938,7 @@
               </table>
             </div>
 
+            <p class="small text-muted d-none" id="admin-voices-source-notice" role="status">The moderation feed is unavailable. Use Refresh to try again.</p>
             <div id="admin-voices-empty-state" class="d-none text-center py-5">
               <i class="bi bi-chat-left-quote fs-1 text-muted opacity-50 mb-2 d-block"></i>
               <h6 class="fw-bold text-muted">No Campus Voices Found</h6>
@@ -1913,7 +1947,8 @@
           </div>
         </div>
 
-      </div>
+        </div>
+      </main>
     </div>
   </div>
 
@@ -2875,14 +2910,14 @@
               <i class="bi bi-mortarboard auth-icon"></i>
             </div>
             <div class="auth-input-group">
-              <input type="password" id="regPassword" class="form-control" placeholder="Create Password" required minlength="4">
+              <input type="password" id="regPassword" class="form-control" placeholder="Create Password" required minlength="8">
               <i class="bi bi-lock auth-icon"></i>
               <button type="button" class="password-toggle-btn" title="Toggle Password Visibility">
                 <i class="bi bi-eye"></i>
               </button>
             </div>
             <div class="auth-input-group">
-              <input type="password" id="regConfirmPassword" class="form-control" placeholder="Confirm Password" required minlength="4">
+              <input type="password" id="regConfirmPassword" class="form-control" placeholder="Confirm Password" required minlength="8">
               <i class="bi bi-shield-lock auth-icon"></i>
             </div>
             <div class="form-check mb-4">
@@ -2892,7 +2927,7 @@
               </label>
             </div>
             <button type="submit" class="btn btn-gradient w-100 py-25 fw-semibold fs-6">
-              <i class="bi bi-check-circle-fill me-2"></i> Create & Sign In
+              <i class="bi bi-check-circle-fill me-2"></i> Create Account
             </button>
           </form>
 
@@ -3499,41 +3534,6 @@
     </div>
   </div>
 
-  <!-- Admin Verification Modal for Supabase Migration -->
-  <div class="modal fade" id="adminVerificationModal" tabindex="-1" aria-labelledby="adminVerificationModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-md">
-      <div class="modal-content glass-panel border-0 shadow-lg text-dark">
-        <div class="modal-header border-bottom py-3">
-          <h5 class="modal-title font-heading fw-bold fs-6 text-primary d-flex align-items-center gap-2 mb-0" id="adminVerificationModalLabel">
-            <i class="bi bi-shield-lock-fill text-warning fs-5"></i> Admin Migration Verification
-          </h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-        </div>
-        <div class="modal-body py-4">
-          <form id="admin-verification-form">
-            <p class="text-secondary small mb-3">
-              To migrate local IndexedDB data and media files to Supabase Cloud, please enter the server <strong>ADMIN_SECRET_KEY</strong>.
-            </p>
-            <div class="mb-3">
-              <label for="adminSecretKeyInput" class="form-label extra-small fw-semibold text-uppercase tracking-wider">Admin Secret Key</label>
-              <input type="password" id="adminSecretKeyInput" class="form-control" placeholder="Enter server ADMIN_SECRET_KEY" autocomplete="current-password" required>
-              <div class="form-text extra-small text-muted mt-1">This secret is sent securely via the <code>x-admin-secret</code> header to verify authorization.</div>
-            </div>
-            <div id="adminVerificationError" class="alert alert-danger py-2 px-3 extra-small mb-0 d-none">
-              <i class="bi bi-exclamation-triangle-fill me-1"></i> Invalid secret key. Please check and try again.
-            </div>
-          </form>
-        </div>
-        <div class="modal-footer border-top p-3 d-flex justify-content-end gap-2">
-          <button type="button" class="btn btn-light btn-sm px-3 rounded-pill text-dark" data-bs-dismiss="modal" id="adminVerificationCancelBtn">Cancel</button>
-          <button type="button" class="btn btn-gradient btn-sm px-4 rounded-pill fw-semibold shadow-sm" id="adminVerificationSubmitBtn">
-            <i class="bi bi-cloud-upload-fill me-1"></i> Start Migration
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <!-- About MULens Modal -->
   <div class="modal fade" id="aboutMULensModal" tabindex="-1" aria-labelledby="aboutMULensModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg">
@@ -3612,6 +3612,121 @@
   <script src="https://unpkg.com/aos@2.3.1/dist/aos.js"></script>
   
   <!-- Application Main JS Script -->
+
+<!-- MULens Admin MFA Verification Modal -->
+<div class="modal fade" id="adminMfaModal"
+     tabindex="-1"
+     aria-labelledby="adminMfaModalLabel"
+     aria-hidden="true"
+     data-bs-backdrop="static"
+     data-bs-keyboard="false">
+
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+
+      <div class="modal-header">
+        <h5 class="modal-title fw-bold" id="adminMfaModalLabel">
+          <i class="bi bi-shield-lock-fill me-2"></i>
+          MULens Admin Security
+        </h5>
+      </div>
+
+      <div class="modal-body text-center p-4">
+
+        <div class="mb-3">
+          <i class="bi bi-shield-check text-primary"
+             style="font-size: 3rem;"></i>
+        </div>
+
+        <h5 class="fw-bold">Two-Factor Authentication</h5>
+
+        <p class="text-muted small">
+          Secure your MULens administrator account
+          using an authenticator application.
+        </p>
+
+        <!-- QR Enrollment Panel -->
+        <div id="adminMfaQrPanel" class="d-none">
+
+          <p class="small fw-semibold">
+            Scan this QR code using Google Authenticator
+            or Microsoft Authenticator.
+          </p>
+
+          <div class="p-3 border rounded-3 d-inline-block bg-white mb-3">
+            <img id="adminMfaQrImage"
+                 alt="Admin MFA QR Code"
+                 style="width: 210px; height: 210px; object-fit: contain;">
+          </div>
+
+          <div class="text-start mb-3">
+            <label class="form-label small fw-bold">
+              Manual Setup Key
+            </label>
+
+            <code id="adminMfaSecret"
+                  class="d-block p-2 bg-body-secondary rounded text-break">
+            </code>
+
+            <small class="text-muted">
+              Keep this secret private. Never share it.
+            </small>
+          </div>
+
+        </div>
+
+        <!-- OTP Verification Panel -->
+        <div id="adminMfaOtpPanel" class="d-none">
+
+          <label for="adminMfaOtpInput"
+                 class="form-label fw-semibold">
+            Enter your 6-digit authenticator code
+          </label>
+
+          <form id="adminMfaVerifyForm">
+
+            <input
+              type="text"
+              id="adminMfaOtpInput"
+              class="form-control form-control-lg text-center mb-3"
+              placeholder="000000"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              pattern="[0-9]{6}"
+              maxlength="6"
+              required
+            >
+
+            <button type="submit"
+                    id="adminMfaVerifyBtn"
+                    class="btn btn-primary w-100">
+              <i class="bi bi-shield-check me-2"></i>
+              Verify & Continue
+            </button>
+
+          </form>
+
+        </div>
+
+        <!-- Status Messages -->
+        <div id="adminMfaStatus"
+             class="small mt-3"
+             role="status"
+             aria-live="polite">
+        </div>
+
+        <button type="button"
+                id="adminMfaLogoutBtn"
+                class="btn btn-outline-danger btn-sm mt-3">
+          <i class="bi bi-box-arrow-right me-1"></i>
+          Cancel & Log Out
+        </button>
+
+      </div>
+    </div>
+  </div>
+</div>
+
   <script type="module" src="/src/js/main.js"></script>
 </body>
 </html>
