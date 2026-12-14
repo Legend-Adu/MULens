@@ -79,6 +79,36 @@ export async function fetchMemoriesFromSupabase(onAvailable) {
 }
 
 /**
+ * Load public discussion and submit a comment as the signed-in Supabase member.
+ */
+export async function fetchMemoryComments(memoryId) {
+  try {
+    const { data, error } = await supabase.from('memory_comments')
+      .select('id,memory_id,parent_id,author_id,author_name,author_avatar,body,created_at')
+      .eq('memory_id', String(memoryId)).order('created_at', { ascending: true });
+    if (error) return { ok: false, error: error.message, comments: [] };
+    return { ok: true, comments: Array.isArray(data) ? data : [] };
+  } catch (error) {
+    return { ok: false, error: error?.message || 'Unable to load comments.', comments: [] };
+  }
+}
+
+export async function postMemoryComment({ memoryId, parentId = null, body }) {
+  try {
+    const { data, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError || !data?.session?.user) return { ok: false, error: 'Please sign in to comment.' };
+    const { error } = await supabase.from('memory_comments').insert({
+      memory_id: String(memoryId), parent_id: parentId || null,
+      author_id: data.session.user.id, body: String(body || '').trim()
+    });
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error?.message || 'Unable to post comment.' };
+  }
+}
+
+/**
  * Fetch the current Photo-of-the-Week (POTW) configuration stored in Supabase Storage JSON file
  */
 export async function fetchPOTWFromSupabase() {
