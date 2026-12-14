@@ -189,9 +189,4 @@ Keep production credentials in environment settings; never store secrets in sour
 - The Supabase service-role key must remain on the server.
 
 
-- **Shariar Adnan** — 232-115-050
-- **Dia Mozumder** — 232-115-077
-
----
-
 MULens — Where Moments Become Memories.
