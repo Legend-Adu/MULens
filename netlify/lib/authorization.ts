@@ -1,9 +1,12 @@
 import { createClient } from '@supabase/supabase-js';
+import { timingSafeEqual } from 'node:crypto';
+import { Buffer } from 'node:buffer';
 
 type Identity = { id: string; name: string; department: string; avatar: string; aal: string };
 type Failure = { ok: false; status: number; error: string };
 type IdentityResult = Failure | { ok: true; user: Identity };
-type RoleResult = Failure | { ok: true; user: Identity; role: 'user' | 'admin' };
+type RoleResult = Failure | { ok: false; status: number; error: string } | { ok: true; user: Identity; role: 'user' | 'admin' };
+type SecretResult = Failure | { ok: true };
 const fail = (status: number, error: string): Failure => ({ ok: false, status, error });
 
 // Read env at request time, including when Express loads dotenv after imports.
@@ -16,6 +19,30 @@ function serverClient() {
 
 export function hasBearerHeader(event: any): boolean {
   return Object.keys(event.headers || {}).some(k => k.toLowerCase() === 'authorization');
+}
+
+export function adminPasswordIsConfigured(): boolean {
+  return Boolean((process.env.ADMIN_SECRET_KEY || '').length);
+}
+
+// The shared Admin Panel password is checked only on the server.
+export function verifyAdminSecret(event: any): SecretResult {
+  const expected = process.env.ADMIN_SECRET_KEY || '';
+  if (!expected) return fail(503, 'Admin Panel password is not configured on the server.');
+
+  const entries = Object.entries(event.headers || {}).filter(([key]) => key.toLowerCase() === 'x-admin-secret');
+  const suppliedValue = entries.length === 1 ? entries[0][1] : null;
+  const supplied = typeof suppliedValue === 'string' ? suppliedValue : '';
+
+  if (!supplied) return fail(401, 'Admin Panel password is required.');
+
+  const expectedBytes = Buffer.from(expected, 'utf8');
+  const suppliedBytes = Buffer.from(supplied, 'utf8');
+  if (expectedBytes.length !== suppliedBytes.length || !timingSafeEqual(expectedBytes, suppliedBytes)) {
+    return fail(401, 'Incorrect Admin Panel password.');
+  }
+
+  return { ok: true };
 }
 
 export async function verifyIdentity(event: any): Promise<IdentityResult> {
@@ -62,11 +89,13 @@ export async function verifyRole(event: any): Promise<RoleResult> {
   }
 }
 
+// Admin actions require both the Supabase Admin role and the existing Admin Panel password.
 export async function requireAdmin(event: any): Promise<RoleResult> {
   const auth = await verifyRole(event);
   if (auth.ok === false) return auth;
   if (auth.role !== 'admin') return fail(403, 'Admin role required.');
-  if (auth.user.aal !== 'aal2') return fail(403, 'Admin MFA required.');
+  const password = verifyAdminSecret(event);
+  if (password.ok === false) return password;
   return auth;
 }
 
