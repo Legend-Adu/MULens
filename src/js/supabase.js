@@ -83,8 +83,8 @@ export async function fetchMemoriesFromSupabase(onAvailable) {
  */
 export async function fetchMemoryComments(memoryId) {
   try {
-    const { data, error } = await supabase.from('memory_comments')
-      .select('id,memory_id,parent_id,author_id,author_name,author_avatar,body,created_at')
+    const { data, error } = await supabase.from('memory_comments_public')
+      .select('id,memory_id,parent_id,author_name,author_avatar,body,created_at')
       .eq('memory_id', String(memoryId)).order('created_at', { ascending: true });
     if (error) return { ok: false, error: error.message, comments: [] };
     return { ok: true, comments: Array.isArray(data) ? data : [] };
