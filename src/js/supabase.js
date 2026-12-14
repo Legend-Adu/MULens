@@ -32,14 +32,20 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 });
 
 // Send the current session access token to server APIs, never a service key.
-export async function sessionHeaders(required = true) {
+export async function sessionHeaders(required = true, includeAdminSecret = false) {
   const { data, error } = await supabase.auth.getSession();
   const token = data?.session?.access_token;
   if (error || !token) {
     if (required) throw new Error('Please sign in again.');
     return {};
   }
-  return { Authorization: `Bearer ${token}` };
+
+  const headers = { Authorization: `Bearer ${token}` };
+  if (includeAdminSecret && typeof window !== 'undefined') {
+    const adminSecret = window.sessionStorage?.getItem('mulens_admin_secret');
+    if (adminSecret) headers['x-admin-secret'] = adminSecret;
+  }
+  return headers;
 }
 
 // Cache for memories loaded from Supabase Cloud
@@ -144,7 +150,7 @@ export async function fetchPOTWFromSupabase() {
 
 /**
  * Run a Photo of the Week action through the server API.
- * The server verifies the Supabase Admin role and MFA (aal2).
+ * The server verifies the Supabase Admin role and existing Admin Panel password.
  */
 async function postPOTWAction(payload) {
   try {
@@ -152,7 +158,7 @@ async function postPOTWAction(payload) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(await sessionHeaders())
+        ...(await sessionHeaders(true, true))
       },
       body: JSON.stringify(payload)
     });
@@ -223,7 +229,7 @@ export async function fetchEventsFromSupabase(onAvailable) {
 }
 
 /**
- * Manage Campus Events via serverless API (create, update, delete, reset). Requires a verified Admin session with MFA.
+ * Manage Campus Events via serverless API (create, update, delete, reset). Requires the Supabase Admin role and Admin Panel password.
  */
 export async function manageEventOnServer({ action = 'get', event = null, eventId = null, events = null } = {}) {
   try {
@@ -231,7 +237,7 @@ export async function manageEventOnServer({ action = 'get', event = null, eventI
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(await sessionHeaders())
+        ...(await sessionHeaders(true, true))
       },
       body: JSON.stringify({ action, event, eventId, events })
     });
@@ -258,7 +264,7 @@ export async function fetchAllCampusVoices(admin = false) {
     const res = await fetch(
       '/api/manage-voices?public=' + (admin ? 'false' : 'true'),
       {
-        headers: admin ? await sessionHeaders() : {},
+        headers: admin ? await sessionHeaders(true, true) : {},
         cache: 'no-store'
       }
     );
@@ -299,7 +305,7 @@ export async function submitCampusVoice(payload) {
 }
 
 /**
- * Manage Campus Voices via serverless API (approve, reject, delete, feature, unfeature, get_admin). Requires a verified Admin session with MFA.
+ * Manage Campus Voices via serverless API (approve, reject, delete, feature, unfeature, get_admin). Requires the Supabase Admin role and Admin Panel password.
  */
 export async function manageVoiceOnServer({ action = 'get_admin', voiceId = null } = {}) {
   try {
@@ -307,7 +313,7 @@ export async function manageVoiceOnServer({ action = 'get_admin', voiceId = null
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(await sessionHeaders())
+        ...(await sessionHeaders(true, true))
       },
       body: JSON.stringify({ action, voiceId })
     });
@@ -419,7 +425,7 @@ export async function updateMemoryStatusInSupabase(memId, status, approvedBy = n
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(await sessionHeaders())
+        ...(await sessionHeaders(true, true))
       },
       body: JSON.stringify({
         action: status === 'approved' ? 'approve' : (status === 'rejected' ? 'reject' : status),
@@ -454,7 +460,7 @@ export async function deleteMemoryFromSupabase(memId, admin = false) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(await sessionHeaders())
+        ...(await sessionHeaders(true, true))
       },
       body: JSON.stringify({
         action: admin ? 'delete' : 'delete_owned',
@@ -581,7 +587,7 @@ export async function migrateIndexedDBToSupabase(onProgress = null) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(await sessionHeaders())
+        ...(await sessionHeaders(true, true))
       },
       body: JSON.stringify({ memories: batchPayload })
     });
