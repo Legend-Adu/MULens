@@ -2142,6 +2142,25 @@
                   </button>
                 </div>
               </div>
+              <section class="memory-discussion mt-4" aria-labelledby="memoryDiscussionHeading">
+                <div class="memory-discussion-heading">
+                  <div><span class="memory-discussion-eyebrow">CAMPUS CONVERSATION</span><h6 id="memoryDiscussionHeading">Comments <span id="memoryDiscussionCount" class="memory-discussion-count">0</span></h6></div>
+                  <i class="bi bi-chat-heart"></i>
+                </div>
+                <div id="memoryDiscussionList" class="memory-discussion-list" aria-live="polite">
+                  <div class="memory-discussion-empty"><i class="bi bi-chat-square-heart"></i><strong>Start the conversation</strong><span>Share a thought about this memory.</span></div>
+                </div>
+                <form id="memoryCommentForm" class="memory-comment-form d-none">
+                  <label id="memoryCommentComposerLabel" for="memoryCommentInput">Join the conversation</label>
+                  <textarea id="memoryCommentInput" maxlength="1000" rows="3" required placeholder="Share your thoughts about this memory…"></textarea>
+                  <div class="memory-comment-form-footer">
+                    <button type="button" id="memoryCancelReply" class="memory-cancel-reply d-none">Cancel reply</button>
+                    <span>Be kind. Keep it campus-friendly.</span>
+                    <button type="submit" id="memoryCommentSubmit"><i class="bi bi-send-fill me-1"></i> Post</button>
+                  </div>
+                </form>
+                <p id="memoryCommentLoginHint" class="memory-comment-login"><i class="bi bi-lock me-1"></i> <a href="#" data-bs-toggle="modal" data-bs-target="#loginModal">Sign in</a> to join the conversation.</p>
+              </section>
             </div>
           </div>
         </div>
@@ -3613,115 +3632,47 @@
   
   <!-- Application Main JS Script -->
 
-<!-- MULens Admin MFA Verification Modal -->
-<div class="modal fade" id="adminMfaModal"
+<!-- MULens Admin Panel Password Verification Modal -->
+<div class="modal fade" id="adminPasswordModal"
      tabindex="-1"
-     aria-labelledby="adminMfaModalLabel"
+     aria-labelledby="adminPasswordModalLabel"
      aria-hidden="true"
      data-bs-backdrop="static"
      data-bs-keyboard="false">
-
   <div class="modal-dialog modal-dialog-centered">
-    <div class="modal-content">
-
-      <div class="modal-header">
-        <h5 class="modal-title fw-bold" id="adminMfaModalLabel">
-          <i class="bi bi-shield-lock-fill me-2"></i>
-          MULens Admin Security
+    <div class="modal-content glass-panel border-0 shadow-lg text-dark">
+      <div class="modal-header border-bottom">
+        <h5 class="modal-title fw-bold" id="adminPasswordModalLabel">
+          <i class="bi bi-shield-lock-fill text-warning me-2"></i>
+          Admin Panel Password
         </h5>
       </div>
-
-      <div class="modal-body text-center p-4">
-
-        <div class="mb-3">
-          <i class="bi bi-shield-check text-primary"
-             style="font-size: 3rem;"></i>
-        </div>
-
-        <h5 class="fw-bold">Two-Factor Authentication</h5>
-
-        <p class="text-muted small">
-          Secure your MULens administrator account
-          using an authenticator application.
+      <div class="modal-body p-4">
+        <p class="text-secondary small mb-3">
+          Your account has Admin access. Enter the existing Admin Panel password to continue.
         </p>
-
-        <!-- QR Enrollment Panel -->
-        <div id="adminMfaQrPanel" class="d-none">
-
-          <p class="small fw-semibold">
-            Scan this QR code using Google Authenticator
-            or Microsoft Authenticator.
-          </p>
-
-          <div class="p-3 border rounded-3 d-inline-block bg-white mb-3">
-            <img id="adminMfaQrImage"
-                 alt="Admin MFA QR Code"
-                 style="width: 210px; height: 210px; object-fit: contain;">
+        <form id="adminPasswordForm">
+          <label for="adminPasswordInput" class="form-label small fw-semibold">Admin Password</label>
+          <input
+            type="password"
+            id="adminPasswordInput"
+            class="form-control form-control-lg"
+            placeholder="Enter Admin Panel password"
+            autocomplete="off"
+            required
+          >
+          <div id="adminPasswordError" class="alert alert-danger py-2 px-3 small mt-3 mb-0 d-none" role="alert">
+            The password is incorrect. Please try again.
           </div>
-
-          <div class="text-start mb-3">
-            <label class="form-label small fw-bold">
-              Manual Setup Key
-            </label>
-
-            <code id="adminMfaSecret"
-                  class="d-block p-2 bg-body-secondary rounded text-break">
-            </code>
-
-            <small class="text-muted">
-              Keep this secret private. Never share it.
-            </small>
-          </div>
-
-        </div>
-
-        <!-- OTP Verification Panel -->
-        <div id="adminMfaOtpPanel" class="d-none">
-
-          <label for="adminMfaOtpInput"
-                 class="form-label fw-semibold">
-            Enter your 6-digit authenticator code
-          </label>
-
-          <form id="adminMfaVerifyForm">
-
-            <input
-              type="text"
-              id="adminMfaOtpInput"
-              class="form-control form-control-lg text-center mb-3"
-              placeholder="000000"
-              inputmode="numeric"
-              autocomplete="one-time-code"
-              pattern="[0-9]{6}"
-              maxlength="6"
-              required
-            >
-
-            <button type="submit"
-                    id="adminMfaVerifyBtn"
-                    class="btn btn-primary w-100">
-              <i class="bi bi-shield-check me-2"></i>
-              Verify & Continue
-            </button>
-
-          </form>
-
-        </div>
-
-        <!-- Status Messages -->
-        <div id="adminMfaStatus"
-             class="small mt-3"
-             role="status"
-             aria-live="polite">
-        </div>
-
-        <button type="button"
-                id="adminMfaLogoutBtn"
-                class="btn btn-outline-danger btn-sm mt-3">
-          <i class="bi bi-box-arrow-right me-1"></i>
-          Cancel & Log Out
+        </form>
+      </div>
+      <div class="modal-footer border-top p-3 d-flex justify-content-end gap-2">
+        <button type="button" id="adminPasswordCancelBtn" class="btn btn-light btn-sm px-3 rounded-pill text-dark">
+          Cancel &amp; Sign Out
         </button>
-
+        <button type="submit" form="adminPasswordForm" id="adminPasswordSubmitBtn" class="btn btn-gradient btn-sm px-4 rounded-pill fw-semibold">
+          <i class="bi bi-shield-check me-1"></i> Continue to Admin Panel
+        </button>
       </div>
     </div>
   </div>

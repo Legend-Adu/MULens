@@ -2,9 +2,24 @@
 import { createClient } from '@supabase/supabase-js';
 import { imageStoreDB } from './idb.js';
 
-// Supabase Environment Configuration
-const SUPABASE_URL = (import.meta.env && import.meta.env.VITE_SUPABASE_URL) || 'https://ggblwkqprciadgdxibip.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY = (import.meta.env && import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY) || 'sb_publishable_YbJ5o3-5JycantNa1AZbMQ_nJKgc5Ih';
+// This feature branch is pinned to the isolated MULens-Staging project.
+// Never fall back to the Production Supabase project from a local demo build.
+const STAGING_PROJECT_REF = 'huaawvtforwgvgetevwv';
+const STAGING_SUPABASE_URL = `https://${STAGING_PROJECT_REF}.supabase.co`;
+const STAGING_PUBLISHABLE_KEY = 'sb_publishable_Zkj7PRIktt1qd7j8NoffWg_sjWwcKXp';
+const configuredUrl = (import.meta.env && import.meta.env.VITE_SUPABASE_URL) || '';
+const configuredProjectRef = (() => {
+  try { return new URL(configuredUrl).hostname.split('.')[0]; }
+  catch { return ''; }
+})();
+const useConfiguredStaging = configuredProjectRef === STAGING_PROJECT_REF;
+if (configuredUrl && !useConfiguredStaging) {
+  console.warn('[Supabase] Ignoring a non-staging VITE_SUPABASE_URL on this demo branch. Using MULens-Staging.');
+}
+const SUPABASE_URL = useConfiguredStaging ? configuredUrl : STAGING_SUPABASE_URL;
+// Use the publishable key issued by the same staging project. Do not
+// accidentally pair a Production key from a developer's .env with staging.
+const SUPABASE_PUBLISHABLE_KEY = STAGING_PUBLISHABLE_KEY;
 
 export const BUCKET_NAME = 'mulens-media';
 
@@ -17,14 +32,20 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 });
 
 // Send the current session access token to server APIs, never a service key.
-export async function sessionHeaders(required = true) {
+export async function sessionHeaders(required = true, includeAdminSecret = false) {
   const { data, error } = await supabase.auth.getSession();
   const token = data?.session?.access_token;
   if (error || !token) {
     if (required) throw new Error('Please sign in again.');
     return {};
   }
-  return { Authorization: `Bearer ${token}` };
+
+  const headers = { Authorization: `Bearer ${token}` };
+  if (includeAdminSecret && typeof window !== 'undefined') {
+    const adminSecret = window.sessionStorage?.getItem('mulens_admin_secret');
+    if (adminSecret) headers['x-admin-secret'] = adminSecret;
+  }
+  return headers;
 }
 
 // Cache for memories loaded from Supabase Cloud
@@ -79,6 +100,36 @@ export async function fetchMemoriesFromSupabase(onAvailable) {
 }
 
 /**
+ * Load public discussion and submit a comment as the signed-in Supabase member.
+ */
+export async function fetchMemoryComments(memoryId) {
+  try {
+    const { data, error } = await supabase.from('memory_comments_public')
+      .select('id,memory_id,parent_id,author_name,author_avatar,body,created_at')
+      .eq('memory_id', String(memoryId)).order('created_at', { ascending: true });
+    if (error) return { ok: false, error: error.message, comments: [] };
+    return { ok: true, comments: Array.isArray(data) ? data : [] };
+  } catch (error) {
+    return { ok: false, error: error?.message || 'Unable to load comments.', comments: [] };
+  }
+}
+
+export async function postMemoryComment({ memoryId, parentId = null, body }) {
+  try {
+    const { data, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError || !data?.session?.user) return { ok: false, error: 'Please sign in to comment.' };
+    const { error } = await supabase.from('memory_comments').insert({
+      memory_id: String(memoryId), parent_id: parentId || null,
+      body: String(body || '').trim()
+    });
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error?.message || 'Unable to post comment.' };
+  }
+}
+
+/**
  * Fetch the current Photo-of-the-Week (POTW) configuration stored in Supabase Storage JSON file
  */
 export async function fetchPOTWFromSupabase() {
@@ -99,7 +150,7 @@ export async function fetchPOTWFromSupabase() {
 
 /**
  * Run a Photo of the Week action through the server API.
- * The server verifies the Supabase Admin role and MFA (aal2).
+ * The server verifies the Supabase Admin role and existing Admin Panel password.
  */
 async function postPOTWAction(payload) {
   try {
@@ -107,7 +158,7 @@ async function postPOTWAction(payload) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(await sessionHeaders())
+        ...(await sessionHeaders(true, true))
       },
       body: JSON.stringify(payload)
     });
@@ -178,7 +229,7 @@ export async function fetchEventsFromSupabase(onAvailable) {
 }
 
 /**
- * Manage Campus Events via serverless API (create, update, delete, reset). Requires a verified Admin session with MFA.
+ * Manage Campus Events via serverless API (create, update, delete, reset). Requires the Supabase Admin role and Admin Panel password.
  */
 export async function manageEventOnServer({ action = 'get', event = null, eventId = null, events = null } = {}) {
   try {
@@ -186,7 +237,7 @@ export async function manageEventOnServer({ action = 'get', event = null, eventI
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(await sessionHeaders())
+        ...(await sessionHeaders(true, true))
       },
       body: JSON.stringify({ action, event, eventId, events })
     });
@@ -213,7 +264,7 @@ export async function fetchAllCampusVoices(admin = false) {
     const res = await fetch(
       '/api/manage-voices?public=' + (admin ? 'false' : 'true'),
       {
-        headers: admin ? await sessionHeaders() : {},
+        headers: admin ? await sessionHeaders(true, true) : {},
         cache: 'no-store'
       }
     );
@@ -254,7 +305,7 @@ export async function submitCampusVoice(payload) {
 }
 
 /**
- * Manage Campus Voices via serverless API (approve, reject, delete, feature, unfeature, get_admin). Requires a verified Admin session with MFA.
+ * Manage Campus Voices via serverless API (approve, reject, delete, feature, unfeature, get_admin). Requires the Supabase Admin role and Admin Panel password.
  */
 export async function manageVoiceOnServer({ action = 'get_admin', voiceId = null } = {}) {
   try {
@@ -262,7 +313,7 @@ export async function manageVoiceOnServer({ action = 'get_admin', voiceId = null
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(await sessionHeaders())
+        ...(await sessionHeaders(true, true))
       },
       body: JSON.stringify({ action, voiceId })
     });
@@ -374,7 +425,7 @@ export async function updateMemoryStatusInSupabase(memId, status, approvedBy = n
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(await sessionHeaders())
+        ...(await sessionHeaders(true, true))
       },
       body: JSON.stringify({
         action: status === 'approved' ? 'approve' : (status === 'rejected' ? 'reject' : status),
@@ -409,7 +460,7 @@ export async function deleteMemoryFromSupabase(memId, admin = false) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(await sessionHeaders())
+        ...(await sessionHeaders(true, true))
       },
       body: JSON.stringify({
         action: admin ? 'delete' : 'delete_owned',
@@ -536,7 +587,7 @@ export async function migrateIndexedDBToSupabase(onProgress = null) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(await sessionHeaders())
+        ...(await sessionHeaders(true, true))
       },
       body: JSON.stringify({ memories: batchPayload })
     });
