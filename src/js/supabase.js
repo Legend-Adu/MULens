@@ -2,9 +2,25 @@
 import { createClient } from '@supabase/supabase-js';
 import { imageStoreDB } from './idb.js';
 
-// Supabase Environment Configuration
-const SUPABASE_URL = (import.meta.env && import.meta.env.VITE_SUPABASE_URL) || 'https://ggblwkqprciadgdxibip.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY = (import.meta.env && import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY) || 'sb_publishable_YbJ5o3-5JycantNa1AZbMQ_nJKgc5Ih';
+// This feature branch is pinned to the isolated MULens-Staging project.
+// Never fall back to the Production Supabase project from a local demo build.
+const STAGING_PROJECT_REF = 'huaawvtforwgvgetevwv';
+const STAGING_SUPABASE_URL = `https://${STAGING_PROJECT_REF}.supabase.co`;
+const STAGING_PUBLISHABLE_KEY = 'sb_publishable_Zkj7PRIktt1qd7j8NoffWg_sjWwcKXp';
+const configuredUrl = (import.meta.env && import.meta.env.VITE_SUPABASE_URL) || '';
+const configuredProjectRef = (() => {
+  try { return new URL(configuredUrl).hostname.split('.')[0]; }
+  catch { return ''; }
+})();
+const useConfiguredStaging = configuredProjectRef === STAGING_PROJECT_REF;
+if (configuredUrl && !useConfiguredStaging) {
+  console.warn('[Supabase] Ignoring a non-staging VITE_SUPABASE_URL on this demo branch. Using MULens-Staging.');
+}
+const SUPABASE_URL = useConfiguredStaging ? configuredUrl : STAGING_SUPABASE_URL;
+const configuredKey = (import.meta.env && import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY) || '';
+const SUPABASE_PUBLISHABLE_KEY = useConfiguredStaging && configuredKey
+  ? configuredKey
+  : STAGING_PUBLISHABLE_KEY;
 
 export const BUCKET_NAME = 'mulens-media';
 
