@@ -1,66 +1,65 @@
 # MULens — Campus Memories & Community Platform
 
-MULens is a web-based campus media archive for preserving, exploring, and sharing university memories. It brings student photographs, albums, campus stories, and event information together in one place, with member accounts and an administrator review workflow.
+MULens is a campus media archive designed to help the university community preserve, discover, and share photographs and stories from campus life. The platform brings together a public memory gallery, member contributions, campus events, featured content, and an administrator review workflow.
 
 ## Overview
 
-The platform is designed around three user experiences:
+MULens supports three main types of visitors:
 
-- **Visitors** can explore public campus content and discover memories by category.
-- **Members** can create an account, manage their profile, and submit memories or campus stories for review.
-- **Administrators** can review submissions and manage featured content, campus events, and community stories through protected administrative tools.
+- **Visitors** can browse published memories, explore campus events, and read approved Campus Voices.
+- **Members** can sign in, manage their profile, and submit photographs or stories for review.
+- **Administrators** can review submissions and manage published memories, events, featured content, and Campus Voices through protected tools.
 
-## Key Features
+## Features
 
-### Campus discovery
-- Homepage with a rotating campus-image slideshow.
-- Search and category-based discovery for campus memories.
-- Gallery with photo and album viewing.
-- Lightbox-style image viewing for a closer look at photographs.
-- Theme toggle and responsive navigation for desktop and mobile screens.
+### Explore campus memories
+- Homepage with a campus-image hero slideshow.
+- Search and category filters for discovering memories.
+- Photo gallery with album navigation and enlarged image viewing.
+- Spotlight / Photo of the Week.
+- Campus events and event information.
+- Responsive navigation and light/dark theme controls.
 
-### Community contributions
+### Member contributions
 - Member registration and sign-in.
-- Profile information for campus contributors.
-- Memory and photo-album submissions.
-- Campus Voices submissions, including anonymous contributions.
-- Submission moderation before content is made public.
-
-### Featured content and events
-- Photo of the Week / Spotlight.
-- Campus Events listing and event information.
-- Featured Campus Voices.
+- Profile information for contributors.
+- Photo, memory, and album submissions.
+- Campus Voices submissions, with an anonymous submission option.
+- New memory submissions are held for review before publication.
 
 ### Administration
-- Review queue for submitted memories.
-- Approve, reject, or delete memory submissions.
-- Manage campus events.
-- Review, approve, reject, delete, and feature Campus Voices.
-- Update or clear the Photo of the Week.
+- Review and moderate submitted memories.
+- Approve, reject, and delete memory submissions.
+- Create and manage campus events.
+- Review and manage Campus Voices.
+- Feature a Campus Voice.
+- Set or clear the Photo of the Week.
 
-## Technology Stack
+## Technology
 
-| Area | Technology |
+| Layer | Technologies |
 | --- | --- |
-| Frontend | HTML, CSS, JavaScript, TypeScript, React |
-| UI and styling | Bootstrap 5, Bootstrap Icons, Tailwind CSS |
-| Build tooling | Vite, TypeScript, esbuild |
-| Local application server | Node.js, Express |
-| Backend functions and hosting | Netlify Functions, Netlify |
+| Frontend | HTML5, CSS3, JavaScript modules |
+| UI components and styling | Bootstrap 5, Bootstrap Icons, custom CSS |
+| Motion and presentation | AOS |
+| Development and build | Node.js, Vite, TypeScript, esbuild |
+| Local application server | Express |
+| Production hosting and serverless endpoints | Netlify, Netlify Functions |
 | Authentication and database | Supabase Auth, PostgreSQL |
-| Media storage | Supabase Storage |
+| Media and configuration storage | Supabase Storage |
 
-## Application Architecture
+## Architecture
 
-The browser application communicates with backend endpoints for account checks, submissions, and administrative operations.
+The frontend communicates with backend endpoints for authentication checks, member submissions, and administrative operations.
 
-- **Supabase Auth** manages member identity and sessions.
-- **Supabase PostgreSQL** stores memory records and user-role information.
-- **Supabase Storage** stores uploaded media and selected site configuration files.
-- **Netlify Functions** provide server-side endpoints for submissions, moderation, events, Campus Voices, and featured content.
-- **Netlify Hosting** serves the built frontend and routes `/api/*` requests to the corresponding functions.
+- **Supabase Auth** handles member authentication and access tokens.
+- **PostgreSQL** stores memory records and user-role information.
+- **Supabase Storage** stores uploaded media and application configuration files, including event and Campus Voices data.
+- **Netlify Functions** provide server-side handlers for authentication checks, submissions, moderation, events, migration, and featured content.
+- **Express** runs the local development server and maps local API requests to the same function handlers.
+- **Netlify** hosts the production build and routes requests under `/api/*` to the corresponding functions.
 
-Administrative endpoints verify the access token, look up the user's role, and require the higher MFA assurance level (`aal2`) before allowing privileged actions.
+Administrative operations are checked on the server. Protected handlers validate the access token, verify the account and current role, and require the administrator MFA assurance level (`aal2`).
 
 ## Project Structure
 
@@ -71,11 +70,12 @@ MULens/
 ├── package-lock.json
 ├── netlify.toml
 ├── server.ts
+├── .env.example
 ├── netlify/
 │   ├── functions/
 │   │   ├── auth-status.ts
-│   │   ├── admin-action.ts
 │   │   ├── submit.ts
+│   │   ├── admin-action.ts
 │   │   ├── migrate.ts
 │   │   ├── set-potw.ts
 │   │   ├── manage-events.ts
@@ -85,19 +85,16 @@ MULens/
 │       └── authorization.ts
 └── src/
     ├── css/
-    ├── js/
-    ├── App.tsx
-    ├── data.ts
-    └── main.tsx
+    └── js/
 ```
 
 ## Getting Started
 
-### Requirements
+### Prerequisites
 
 - Node.js (LTS recommended)
 - npm
-- A Supabase project configured for the application
+- A Supabase project configured for MULens
 
 ### 1. Clone the repository
 
@@ -114,79 +111,72 @@ npm install
 
 ### 3. Configure environment variables
 
-Create a local environment file named `.env` in the project root. Add the following values:
+Use `.env.example` as a reference and create a local `.env` file. Configure the Supabase project URL and publishable key for the frontend, and the required server-side credentials for backend functions.
 
-```env
-VITE_SUPABASE_URL=https://YOUR_PROJECT_ID.supabase.co
-VITE_SUPABASE_PUBLISHABLE_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
-SUPABASE_SERVICE_ROLE_KEY=YOUR_SUPABASE_SERVICE_ROLE_KEY
-```
+Keep privileged credentials, especially the Supabase service-role key, on the server only. Never prefix a privileged key with `VITE_`, expose it in browser code, paste real credentials into documentation, or commit a populated `.env` file.
 
-Replace the placeholders with the values from your Supabase project.
+The repository's `.gitignore` excludes local `.env*` files while allowing the example template.
 
-**Important:** The service-role key is server-only. Do not prefix it with `VITE_`, expose it in browser code, commit it to Git, or share it publicly. Configure the same server-side variables in the hosting provider's environment settings.
-
-### 4. Run the development server
+### 4. Start the development server
 
 ```bash
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+Open [http://localhost:3000](http://localhost:3000).
 
-### 5. Create a production build
+### 5. Build for production
 
 ```bash
 npm run build
 ```
 
-The frontend build is generated in the `dist/` directory.
+The production frontend is generated in the `dist/` directory.
 
 ## Available Scripts
 
 | Command | Description |
 | --- | --- |
 | `npm run dev` | Starts the local Express and Vite development server. |
-| `npm run build` | Builds the frontend and bundles the local server entry point. |
-| `npm start` | Starts the bundled server after a successful build. |
+| `npm run build` | Builds the frontend and bundles the server entry point. |
+| `npm start` | Starts the bundled server. |
 | `npm run lint` | Runs the TypeScript compiler checks. |
 | `npm run clean` | Removes generated build output. |
 
-## Backend API Endpoints
+## Backend Endpoints
 
-The Netlify configuration maps requests under `/api/*` to Netlify Functions.
+The Netlify configuration routes `/api/*` requests to Netlify Functions.
 
 | Endpoint | Method | Purpose |
 | --- | --- | --- |
-| `/api/auth-status` | GET | Checks the current authenticated user's role and MFA assurance level. |
-| `/api/submit` | POST | Accepts a member memory submission and stores it with pending status. |
-| `/api/admin-action` | POST | Handles administrator memory approval, rejection, and deletion. |
-| `/api/migrate` | POST | Handles migration of legacy local media and memory records. |
+| `/api/auth-status` | GET | Checks the signed-in user's role and MFA assurance level. |
+| `/api/submit` | POST | Receives a member memory submission and stores it as pending review. |
+| `/api/admin-action` | POST | Processes administrator approval, rejection, and deletion actions for memories. |
+| `/api/migrate` | POST | Handles administrator-authorized migration of legacy memory data and media. |
 | `/api/set-potw` | POST | Sets or clears the Photo of the Week. |
-| `/api/manage-events` | GET, POST | Reads and manages campus event information. |
-| `/api/submit-voice` | POST | Accepts a Campus Voice submission for review. |
-| `/api/manage-voices` | GET, POST | Reads and manages Campus Voices and featured voice settings. |
+| `/api/manage-events` | GET, POST | Reads public event data and processes administrator event-management actions. |
+| `/api/submit-voice` | POST | Receives a Campus Voice submission for review. |
+| `/api/manage-voices` | GET, POST | Returns approved public voices and processes administrator management actions. |
 
 ## Deployment
 
-MULens is configured for Netlify in `netlify.toml`.
+MULens is configured for Netlify through `netlify.toml`.
 
 1. Connect the GitHub repository to a Netlify site.
-2. Use `npm run build` as the build command.
-3. Use `dist` as the publish directory.
-4. Ensure the Netlify Functions directory is set to `netlify/functions` (already specified in `netlify.toml`).
-5. Add the required Supabase environment variables in the Netlify site settings.
-6. Deploy and verify the homepage, authentication flow, media loading, submissions, and protected administrator actions.
+2. Set the build command to `npm run build`.
+3. Set the publish directory to `dist`.
+4. Set the Functions directory to `netlify/functions`.
+5. Add the required environment variables in the Netlify site settings. Keep server-only credentials private.
+6. Deploy, then verify the homepage, authentication, media loading, submissions, and protected administrator actions.
 
-Keep production credentials in environment settings; never store secrets in source files.
+## Privacy and Security
 
-## Data and Access Notes
-
-- Public gallery queries are intended to return approved memories.
-- New member memory submissions are assigned a pending status by the backend.
-- Public Campus Voices responses include approved entries.
-- Administrative actions require a verified account with the administrator role and MFA assurance level `aal2`.
-- The Supabase service-role key must remain on the server.
-
+- Do not commit API keys, access tokens, passwords, service-role keys, or populated environment files.
+- Do not include student IDs, private email addresses, phone numbers, or other personal identifiers in public project documentation.
+- Keep privileged database credentials in server-side environment settings only.
+- Administrator actions are validated by backend authorization checks and the required MFA assurance level.
+- New memory submissions are stored for review rather than being published immediately.
+- Anonymous Campus Voices are displayed without the contributor's name, department, batch, or avatar in the public response.
+- Contributors should avoid including sensitive personal information in public submissions.
 
 MULens — Where Moments Become Memories.
