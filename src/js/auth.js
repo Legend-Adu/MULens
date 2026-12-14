@@ -101,14 +101,14 @@ export function watchAuthChanges(callback) {
 // Read-only diagnostic: no token or personal data is returned to the caller.
 export async function checkServerAuthorization() {
   const response = await fetch('/api/auth-status', {
-    headers: await sessionHeaders(false), cache: 'no-store'
+    headers: await sessionHeaders(false, true), cache: 'no-store'
   });
   return { status: response.status, ...(await response.json()) };
 }
 
 // Read-only diagnostic requests: unknown actions cannot modify records.
 export async function testAdminAuthorization() {
-  const headers = { 'Content-Type': 'application/json', ...(await sessionHeaders(false)) };
+  const headers = { 'Content-Type': 'application/json', ...(await sessionHeaders(false, true)) };
   const results = {};
   for (const endpoint of ['admin-action', 'set-potw', 'manage-events', 'manage-voices']) {
     const response = await fetch(`/api/${endpoint}`, {
