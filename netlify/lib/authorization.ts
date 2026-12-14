@@ -5,7 +5,7 @@ import { Buffer } from 'node:buffer';
 type Identity = { id: string; name: string; department: string; avatar: string; aal: string };
 type Failure = { ok: false; status: number; error: string };
 type IdentityResult = Failure | { ok: true; user: Identity };
-type RoleResult = Failure | { ok: false; status: number; error: string } | { ok: true; user: Identity; role: 'user' | 'admin' };
+type RoleResult = Failure | { ok: true; user: Identity; role: 'user' | 'admin' };
 type SecretResult = Failure | { ok: true };
 const fail = (status: number, error: string): Failure => ({ ok: false, status, error });
 
