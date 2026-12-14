@@ -17,10 +17,9 @@ if (configuredUrl && !useConfiguredStaging) {
   console.warn('[Supabase] Ignoring a non-staging VITE_SUPABASE_URL on this demo branch. Using MULens-Staging.');
 }
 const SUPABASE_URL = useConfiguredStaging ? configuredUrl : STAGING_SUPABASE_URL;
-const configuredKey = (import.meta.env && import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY) || '';
-const SUPABASE_PUBLISHABLE_KEY = useConfiguredStaging && configuredKey
-  ? configuredKey
-  : STAGING_PUBLISHABLE_KEY;
+// Use the publishable key issued by the same staging project. Do not
+// accidentally pair a Production key from a developer's .env with staging.
+const SUPABASE_PUBLISHABLE_KEY = STAGING_PUBLISHABLE_KEY;
 
 export const BUCKET_NAME = 'mulens-media';
 
