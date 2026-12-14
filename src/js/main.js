@@ -405,7 +405,7 @@ function requestAdminPassword() {
 
     const submitHandler = (event) => {
       event.preventDefault();
-      const value = input.value;
+      const value = input.value.trim();
       if (!value) {
         errorEl.textContent = 'Enter your existing Admin Panel password.';
         errorEl.classList.remove('d-none');
@@ -1946,7 +1946,7 @@ setCurrentUser(profile);
     } catch (error) {
       console.error('[Auth] Login failed:', error);
       showToast(
-        'Login failed. Check your credentials, email verification, or Admin Panel password.',
+        error?.message || 'Login failed. Check your credentials, email verification, or Admin Panel password.',
         'danger'
       );
     } finally {
@@ -5602,7 +5602,7 @@ if (registerForm) {
       } catch (error) {
         console.error('[Auth] Standalone login failed:', error);
         showToast(
-          'Login failed. Check your credentials, email verification, or Admin Panel password.',
+          error?.message || 'Login failed. Check your credentials, email verification, or Admin Panel password.',
           'danger'
         );
       } finally {
