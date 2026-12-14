@@ -36,7 +36,9 @@ import {
   uploadMediaToSupabase,
   migrateIndexedDBToSupabase,
   cachedCloudMemories,
-  isSupabaseConnected
+  isSupabaseConnected,
+  fetchMemoryComments,
+  postMemoryComment
 } from './supabase.js';
 
 // Central helper to retrieve all combined memories from Supabase Cloud + IndexedDB + Base Data
@@ -4389,6 +4391,8 @@ if (registerForm) {
   let currentActiveAlbumImages = [];
   let currentActiveAlbumIndex = 0;
   let currentActiveMemoryId = null;
+  let activeCommentReplyId = null;
+  let activeCommentMemoryId = null;
 
   // Custom Delete Confirmation Modal Logic (replaces window.confirm)
   let pendingDeleteAction = null;
@@ -4592,6 +4596,7 @@ if (registerForm) {
 
     renderLightboxAlbumHeaderAndThumbs();
     updateLightboxImageIndex(0);
+    loadMemoryDiscussion(memObj);
 
     const photoModalEl = document.getElementById('photoModal');
     if (photoModalEl && typeof bootstrap !== 'undefined') {
@@ -4599,6 +4604,116 @@ if (registerForm) {
       photoModal.show();
     }
   }
+
+  // Memory comments and one-level threaded replies.
+  function commentTime(value) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? 'Just now' : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+  }
+
+  function renderMemoryDiscussion(comments, memoryId) {
+    const host = document.getElementById('memoryDiscussionList');
+    const count = document.getElementById('memoryDiscussionCount');
+    if (!host) return;
+    const roots = comments.filter(item => !item.parent_id);
+    const replies = new Map();
+    comments.filter(item => item.parent_id).forEach(item => {
+      if (!replies.has(item.parent_id)) replies.set(item.parent_id, []);
+      replies.get(item.parent_id).push(item);
+    });
+    if (count) count.textContent = String(comments.length);
+    if (!roots.length) {
+      host.innerHTML = '<div class="memory-discussion-empty"><i class="bi bi-chat-square-heart"></i><strong>Start the conversation</strong><span>Be the first to share a thought about this memory.</span></div>';
+      return;
+    }
+    const renderOne = (item, reply = false) => {
+      const avatar = safeMulensMediaUrl(item.author_avatar) || '';
+      return `<article class="memory-comment ${reply ? 'memory-comment-reply' : ''}">
+        <div class="memory-comment-avatar">${avatar ? `<img src="${escapeMulensHtml(avatar)}" alt="">` : '<i class="bi bi-person-fill"></i>'}</div>
+        <div class="memory-comment-content">
+          <div class="memory-comment-meta"><strong>${escapeMulensHtml(item.author_name || 'MULens Member')}</strong><time>${escapeMulensHtml(commentTime(item.created_at))}</time></div>
+          <p>${escapeMulensHtml(item.body)}</p>
+          ${!reply ? `<button class="memory-reply-trigger" type="button" data-reply-id="${escapeMulensHtml(item.id)}" data-memory-id="${escapeMulensHtml(memoryId)}"><i class="bi bi-reply"></i> Reply</button>` : ''}
+        </div></article>`;
+    };
+    host.innerHTML = roots.map(root => `<div class="memory-comment-thread">${renderOne(root)}
+      <div class="memory-comment-replies">${(replies.get(root.id) || []).map(reply => renderOne(reply, true)).join('')}</div>
+    </div>`).join('');
+  }
+
+  async function loadMemoryDiscussion(memory) {
+    const host = document.getElementById('memoryDiscussionList');
+    const count = document.getElementById('memoryDiscussionCount');
+    const form = document.getElementById('memoryCommentForm');
+    const loginHint = document.getElementById('memoryCommentLoginHint');
+    if (!host || !memory?.id) return;
+    activeCommentMemoryId = String(memory.id);
+    activeCommentReplyId = null;
+    const signedIn = !!getCurrentUser();
+    if (form) form.classList.toggle('d-none', !signedIn);
+    if (loginHint) loginHint.classList.toggle('d-none', signedIn);
+    host.innerHTML = '<div class="memory-discussion-loading"><span class="spinner-border spinner-border-sm"></span> Loading discussion…</div>';
+    if (count) count.textContent = '…';
+    const result = await fetchMemoryComments(activeCommentMemoryId);
+    if (activeCommentMemoryId !== String(memory.id)) return;
+    if (!result.ok) {
+      host.innerHTML = '<div class="memory-discussion-empty"><i class="bi bi-chat-dots"></i><strong>Discussion is getting ready</strong><span>Comments will appear here.</span></div>';
+      if (count) count.textContent = '0';
+      return;
+    }
+    renderMemoryDiscussion(result.comments, activeCommentMemoryId);
+    updateReplyComposer();
+  }
+
+  function updateReplyComposer() {
+    const label = document.getElementById('memoryCommentComposerLabel');
+    const cancel = document.getElementById('memoryCancelReply');
+    const input = document.getElementById('memoryCommentInput');
+    if (label) label.textContent = activeCommentReplyId ? 'Replying to a comment' : 'Join the conversation';
+    if (cancel) cancel.classList.toggle('d-none', !activeCommentReplyId);
+    if (input) input.placeholder = activeCommentReplyId ? 'Write a thoughtful reply…' : 'Share your thoughts about this memory…';
+  }
+
+  function bindMemoryCommentComposer() {
+    const host = document.getElementById('memoryDiscussionList');
+    const form = document.getElementById('memoryCommentForm');
+    const cancel = document.getElementById('memoryCancelReply');
+    if (host && host.dataset.bound !== 'true') {
+      host.dataset.bound = 'true';
+      host.addEventListener('click', event => {
+        const button = event.target.closest('.memory-reply-trigger');
+        if (!button) return;
+        activeCommentReplyId = button.dataset.replyId || null;
+        updateReplyComposer();
+        document.getElementById('memoryCommentInput')?.focus();
+      });
+    }
+    if (cancel) cancel.onclick = () => { activeCommentReplyId = null; updateReplyComposer(); };
+    if (!form || form.dataset.bound === 'true') return;
+    form.dataset.bound = 'true';
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const input = document.getElementById('memoryCommentInput');
+      const submit = document.getElementById('memoryCommentSubmit');
+      const body = input?.value.trim() || '';
+      if (!getCurrentUser()) { showToast('Please sign in to join the discussion.', 'info'); return; }
+      if (!activeCommentMemoryId || !body || body.length > 1000) return;
+      if (submit) { submit.disabled = true; submit.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Posting'; }
+      try {
+        const result = await postMemoryComment({ memoryId: activeCommentMemoryId, parentId: activeCommentReplyId, body });
+        if (!result.ok) throw new Error(result.error || 'Comment could not be posted.');
+        input.value = '';
+        activeCommentReplyId = null;
+        await loadMemoryDiscussion({ id: activeCommentMemoryId });
+        showToast('Your comment has been posted.', 'success');
+      } catch (error) {
+        showToast(error.message || 'Comment could not be posted.', 'danger');
+      } finally {
+        if (submit) { submit.disabled = false; submit.innerHTML = '<i class="bi bi-send-fill me-1"></i> Post'; }
+      }
+    });
+  }
+  bindMemoryCommentComposer();
 
   // Bind Photo & Album Lightbox Modal
   function bindMemoryCardClickListeners() {
