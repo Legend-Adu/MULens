@@ -188,9 +188,6 @@ Keep production credentials in environment settings; never store secrets in sour
 - Administrative actions require a verified account with the administrator role and MFA assurance level `aal2`.
 - The Supabase service-role key must remain on the server.
 
-## Team
-
-**Team 04 — Project 300 (CSE-417)**
 
 - **Shariar Adnan** — 232-115-050
 - **Dia Mozumder** — 232-115-077
