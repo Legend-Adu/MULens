@@ -14,9 +14,6 @@ import {
   logoutFromSupabase,
   getAuthenticatedUser,
   checkServerAuthorization,
-  getTotpFactors,
-  enrollAdminTotp,
-  verifyAdminTotp
 } from './auth.js';
 import {
   initSupabase,
@@ -315,7 +312,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   localStorage.removeItem('campuslens_user');
   const getCurrentUser = () => activeUser;
 
-// Admin access requires server-verified role AND MFA authorization.
+// Admin access requires a server-verified role and the existing Admin Panel password.
 const isAdminUser = (user) =>
   user?.serverRole === 'admin' &&
   user?.adminAuthorized === true;
@@ -371,198 +368,114 @@ async function buildAuthenticatedProfile(authUser) {
 
 
 // ==========================================
-// MULens Admin MFA - UI & Verification Flow
+// MULens Admin Panel Password Verification
 // ==========================================
 
-let pendingAdminMfa = null;
+function requestAdminPassword() {
+  const modalEl = document.getElementById('adminPasswordModal');
+  const formEl = document.getElementById('adminPasswordForm');
+  const input = document.getElementById('adminPasswordInput');
+  const errorEl = document.getElementById('adminPasswordError');
+  const cancelBtn = document.getElementById('adminPasswordCancelBtn');
 
-function setAdminMfaStatus(message, type = 'info') {
-  const status = document.getElementById('adminMfaStatus');
-  if (!status) return;
+  if (!modalEl || !formEl || !input || !errorEl || !cancelBtn || typeof bootstrap === 'undefined') {
+    throw new Error('Admin Panel password prompt is unavailable.');
+  }
 
-  status.className = `small mt-3 text-${type}`;
-  status.textContent = message;
+  const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+  input.value = '';
+  errorEl.textContent = 'The password is incorrect. Please try again.';
+  errorEl.classList.add('d-none');
+
+  return new Promise((resolve) => {
+    let settled = false;
+
+    const cleanup = () => {
+      formEl.removeEventListener('submit', submitHandler);
+      cancelBtn.removeEventListener('click', cancelHandler);
+      modalEl.removeEventListener('hidden.bs.modal', hiddenHandler);
+    };
+
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(value);
+    };
+
+    const submitHandler = (event) => {
+      event.preventDefault();
+      const value = input.value;
+      if (!value) {
+        errorEl.textContent = 'Enter your existing Admin Panel password.';
+        errorEl.classList.remove('d-none');
+        input.focus();
+        return;
+      }
+      finish(value);
+      modal.hide();
+    };
+
+    const cancelHandler = () => {
+      finish(null);
+      modal.hide();
+    };
+
+    const hiddenHandler = () => finish(null);
+
+    formEl.addEventListener('submit', submitHandler);
+    cancelBtn.addEventListener('click', cancelHandler);
+    modalEl.addEventListener('hidden.bs.modal', hiddenHandler);
+    modal.show();
+    setTimeout(() => input.focus(), 250);
+  });
 }
 
-async function completeLoginWithMfa(authUser) {
+async function completeLoginWithAdminPassword(authUser) {
   const authResult = await checkServerAuthorization();
 
   if (authResult.status !== 200) {
-    throw new Error('Server authorization failed.');
+    throw new Error(authResult.error || 'Server authorization failed.');
   }
 
-  // Normal users do not need Admin MFA.
+  // Regular members continue with their normal Supabase password login.
   if (authResult.role !== 'admin') {
     return await buildAuthenticatedProfile(authUser);
   }
 
-  // Already verified Admin session.
+  // The Admin Panel password is remembered for this tab only.
   if (authResult.adminAuthorized === true) {
     return await buildAuthenticatedProfile(authUser);
   }
 
-  const modalEl = document.getElementById('adminMfaModal');
-  const qrPanel = document.getElementById('adminMfaQrPanel');
-  const otpPanel = document.getElementById('adminMfaOtpPanel');
-  const qrImage = document.getElementById('adminMfaQrImage');
-  const secretEl = document.getElementById('adminMfaSecret');
-  const otpInput = document.getElementById('adminMfaOtpInput');
-
-  if (!modalEl || !qrPanel || !otpPanel) {
-    throw new Error('Admin MFA interface is unavailable.');
+  if (authResult.adminPasswordConfigured !== true) {
+    throw new Error('The existing Admin Panel password is not configured on the server.');
   }
 
-  const factors = await getTotpFactors();
-
-  let factorId;
-
-  if (factors.verified.length > 0) {
-    // Existing Authenticator enrollment.
-    factorId = factors.verified[0].id;
-
-    qrPanel.classList.add('d-none');
-    otpPanel.classList.remove('d-none');
-
-    setAdminMfaStatus(
-      'Enter the code from your Authenticator app.',
-      'info'
-    );
-
-  } else {
-    if (factors.unverified.length > 0) {
-      throw new Error(
-        'An unfinished MFA enrollment exists. ' +
-        'We need to clean it up before starting a new enrollment.'
-      );
-    }
-
-    // First-time enrollment.
-    const enrollment = await enrollAdminTotp();
-
-    factorId = enrollment.factorId;
-
-    qrImage.src = enrollment.qrCode;
-    secretEl.textContent = enrollment.secret;
-
-    qrPanel.classList.remove('d-none');
-    otpPanel.classList.remove('d-none');
-
-    setAdminMfaStatus(
-      'Scan the QR code, then enter your 6-digit code.',
-      'info'
-    );
+  const adminPassword = await requestAdminPassword();
+  if (!adminPassword) {
+    sessionStorage.removeItem('mulens_admin_secret');
+    try { await logoutFromSupabase(); } catch (error) {}
+    return null;
   }
 
-  otpInput.value = '';
+  sessionStorage.setItem('mulens_admin_secret', adminPassword);
+  const verified = await checkServerAuthorization();
 
-  const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+  if (verified.status !== 200 || verified.role !== 'admin' || verified.adminAuthorized !== true) {
+    sessionStorage.removeItem('mulens_admin_secret');
+    try { await logoutFromSupabase(); } catch (error) {}
+    throw new Error(verified.error || 'Incorrect Admin Panel password. Please try again.');
+  }
 
-  return new Promise((resolve) => {
-    pendingAdminMfa = {
-      authUser,
-      factorId,
-      resolve
-    };
+  const profile = await buildAuthenticatedProfile(authUser);
+  if (!profile.adminAuthorized) {
+    sessionStorage.removeItem('mulens_admin_secret');
+    try { await logoutFromSupabase(); } catch (error) {}
+    throw new Error('Admin Panel authorization could not be confirmed.');
+  }
 
-    modal.show();
-    setTimeout(() => otpInput.focus(), 300);
-  });
-}
-
-// Verify the submitted Authenticator code.
-const adminMfaForm = document.getElementById('adminMfaVerifyForm');
-
-if (adminMfaForm) {
-  adminMfaForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-
-    if (!pendingAdminMfa) return;
-
-    const input = document.getElementById('adminMfaOtpInput');
-    const button = document.getElementById('adminMfaVerifyBtn');
-
-    if (button) button.disabled = true;
-
-    try {
-      const result = await verifyAdminTotp(
-        pendingAdminMfa.factorId,
-        input.value
-      );
-
-      if (result.currentLevel !== 'aal2') {
-        throw new Error('MFA verification did not reach aal2.');
-      }
-
-      // Confirm authorization independently on the server.
-      const serverResult = await checkServerAuthorization();
-
-      if (
-        serverResult.status !== 200 ||
-        serverResult.role !== 'admin' ||
-        serverResult.adminAuthorized !== true
-      ) {
-        throw new Error(
-          'MFA verified, but Admin authorization is not confirmed.'
-        );
-      }
-
-      const profile = await buildAuthenticatedProfile(
-        pendingAdminMfa.authUser
-      );
-
-      if (!profile.adminAuthorized) {
-        throw new Error('Admin authorization could not be confirmed.');
-      }
-
-      const pending = pendingAdminMfa;
-      pendingAdminMfa = null;
-
-      bootstrap.Modal.getInstance(
-        document.getElementById('adminMfaModal')
-      )?.hide();
-
-      setAdminMfaStatus('Admin verification successful!', 'success');
-
-      pending.resolve(profile);
-
-    } catch (error) {
-      console.error('[Admin MFA]', error);
-
-      setAdminMfaStatus(
-        error.message || 'Invalid verification code. Try again.',
-        'danger'
-      );
-
-    } finally {
-      if (button) button.disabled = false;
-    }
-  });
-}
-
-// Cancel Admin login and sign out.
-const adminMfaLogoutBtn = document.getElementById('adminMfaLogoutBtn');
-
-if (adminMfaLogoutBtn) {
-  adminMfaLogoutBtn.addEventListener('click', async () => {
-    const pending = pendingAdminMfa;
-    pendingAdminMfa = null;
-
-    try {
-      await logoutFromSupabase();
-    } catch (error) {
-      console.error('[Admin MFA] Logout failed:', error);
-    }
-
-    setCurrentUser(null);
-
-    bootstrap.Modal.getInstance(
-      document.getElementById('adminMfaModal')
-    )?.hide();
-
-    if (pending) pending.resolve(null);
-
-    showToast('Admin login cancelled.', 'info');
-  });
+  return profile;
 }
 
 
@@ -722,6 +635,7 @@ const canDeleteMemory = (mem) => {
   const handleSecureLogout = async () => {
     try {
       await logoutFromSupabase();
+      sessionStorage.removeItem('mulens_admin_secret');
 
       setCurrentUser(null);
 
@@ -2011,7 +1925,7 @@ if (loginForm) {
       const authUser = await loginWithEmail(email, password);
 
       // Resolve role and complete Admin MFA if required.
-const profile = await completeLoginWithMfa(authUser);
+const profile = await completeLoginWithAdminPassword(authUser);
 
 if (!profile) return;
 
@@ -2032,7 +1946,7 @@ setCurrentUser(profile);
     } catch (error) {
       console.error('[Auth] Login failed:', error);
       showToast(
-        'Login failed. Check your credentials and email verification.',
+        'Login failed. Check your credentials, email verification, or Admin Panel password.',
         'danger'
       );
     } finally {
@@ -5673,7 +5587,7 @@ if (registerForm) {
         const authUser = await loginWithEmail(email, password);
 
        // Resolve role and complete Admin MFA if required.
-       const profile = await completeLoginWithMfa(authUser);
+       const profile = await completeLoginWithAdminPassword(authUser);
 
        if (!profile) return;
 
@@ -5688,7 +5602,7 @@ if (registerForm) {
       } catch (error) {
         console.error('[Auth] Standalone login failed:', error);
         showToast(
-          'Login failed. Check your credentials and email verification.',
+          'Login failed. Check your credentials, email verification, or Admin Panel password.',
           'danger'
         );
       } finally {
@@ -7060,7 +6974,7 @@ if (registerForm) {
       };
 
       syncSupabaseBtn.onclick = () => {
-        // The migration endpoint independently verifies the Admin role and aal2 MFA.
+        // The migration endpoint verifies the Supabase Admin role and existing Admin Panel password.
         executeMigration();
       };
     }
@@ -7072,7 +6986,7 @@ if (registerForm) {
     const authUser = await getAuthenticatedUser();
 
     if (authUser && authUser.email_confirmed_at) {
-      activeUser = await completeLoginWithMfa(authUser);
+      activeUser = await completeLoginWithAdminPassword(authUser);
 
       console.log('[Auth] Supabase session restored.');
     } else {
